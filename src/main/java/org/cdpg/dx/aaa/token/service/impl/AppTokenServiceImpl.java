@@ -103,8 +103,9 @@ public class AppTokenServiceImpl implements AppTokenService {
       return Future.failedFuture(new DxForbiddenException("App is not active"));
     }
 
+    // expiry_at is stored zone-less in server (UTC) time; do not reinterpret it as IST.
     Instant expiryInstant =
-        LocalDateTime.parse(app.expiryAt()).atZone(ZoneId.of("Asia/Kolkata")).toInstant();
+        LocalDateTime.parse(app.expiryAt()).atZone(ZoneId.systemDefault()).toInstant();
 
     if (expiryInstant.isBefore(Instant.now())) {
       return Future.failedFuture(new DxUnauthorizedException("App has been expired"));

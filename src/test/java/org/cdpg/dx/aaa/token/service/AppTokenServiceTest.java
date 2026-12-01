@@ -17,7 +17,6 @@ import io.vertx.ext.auth.jwt.JWTAuth;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.UUID;
@@ -79,7 +78,7 @@ class AppTokenServiceTest {
 
   private AppCredentials buildActiveApp(UUID appId, UUID userId) {
     String futureExpiry =
-        LocalDateTime.now(ZoneId.of("Asia/Kolkata")).plusDays(30).format(FORMATTER);
+        LocalDateTime.now().plusDays(30).format(FORMATTER);
     return new AppCredentials(
         appId,
         userId,
@@ -94,7 +93,7 @@ class AppTokenServiceTest {
 
   private AppCredentials buildRevokedApp(UUID appId, UUID userId) {
     String futureExpiry =
-        LocalDateTime.now(ZoneId.of("Asia/Kolkata")).plusDays(30).format(FORMATTER);
+        LocalDateTime.now().plusDays(30).format(FORMATTER);
     return new AppCredentials(
         appId,
         userId,
@@ -109,7 +108,7 @@ class AppTokenServiceTest {
 
   private AppCredentials buildInactiveApp(UUID appId, UUID userId) {
     String futureExpiry =
-        LocalDateTime.now(ZoneId.of("Asia/Kolkata")).plusDays(30).format(FORMATTER);
+        LocalDateTime.now().plusDays(30).format(FORMATTER);
     return new AppCredentials(
         appId,
         userId,
@@ -124,7 +123,7 @@ class AppTokenServiceTest {
 
   private AppCredentials buildExpiredApp(UUID appId, UUID userId) {
     String pastExpiry =
-        LocalDateTime.now(ZoneId.of("Asia/Kolkata")).minusDays(5).format(FORMATTER);
+        LocalDateTime.now().minusDays(5).format(FORMATTER);
     return new AppCredentials(
         appId,
         userId,
