@@ -4,8 +4,6 @@ import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.List;
 import java.util.UUID;
 import org.cdpg.dx.aaa.delegation.service.DelegationService;
@@ -23,7 +21,6 @@ import org.slf4j.LoggerFactory;
 public final class DelegationResolverImpl implements DelegationResolver {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(DelegationResolverImpl.class);
-  private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
   private final DelegationService delegationService;
 
@@ -43,15 +40,16 @@ public final class DelegationResolverImpl implements DelegationResolver {
                 return Future.failedFuture(new DxForbiddenException("No active delegation"));
               }
 
-              // 2. Expiry check
+              // 2. Expiry check. expiry_at is stored as a zone-less timestamp in server (UTC)
+              //    time, the same clock the grant query (expiry_at > NOW()) and
+              //    DelegationGrant#effectiveStatus use, so compare against LocalDateTime.now()
+              //    rather than reinterpreting it as IST (which expired "end of today" grants
+              //    5.5 hours early, at 18:30 IST).
               String expiryAtStr = delegation.getString("expiry_at");
               if (expiryAtStr != null && !expiryAtStr.isBlank()) {
                 LocalDateTime expiryLdt = DateTimeHelper.parseDateTime(expiryAtStr);
-                if (expiryLdt != null) {
-                  ZonedDateTime expiryZdt = expiryLdt.atZone(IST);
-                  if (expiryZdt.isBefore(ZonedDateTime.now(IST))) {
-                    return Future.failedFuture(new DxForbiddenException("Delegation has expired"));
-                  }
+                if (expiryLdt != null && expiryLdt.isBefore(LocalDateTime.now())) {
+                  return Future.failedFuture(new DxForbiddenException("Delegation has expired"));
                 }
               }
 
