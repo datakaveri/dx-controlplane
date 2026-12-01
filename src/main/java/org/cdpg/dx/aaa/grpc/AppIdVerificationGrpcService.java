@@ -106,7 +106,7 @@ public class AppIdVerificationGrpcService
               if (app.expiryAt() != null) {
                 expiresAtEpoch =
                     LocalDateTime.parse(app.expiryAt())
-                        .atZone(ZoneId.of("Asia/Kolkata"))
+                        .atZone(ZoneId.systemDefault())
                         .toInstant()
                         .getEpochSecond();
               }
@@ -312,8 +312,9 @@ public class AppIdVerificationGrpcService
       return Future.failedFuture("REVOKED");
     }
     if (app.expiryAt() != null) {
+      // expiry_at is stored zone-less in server (UTC) time; do not reinterpret it as IST.
       Instant expiry =
-          LocalDateTime.parse(app.expiryAt()).atZone(ZoneId.of("Asia/Kolkata")).toInstant();
+          LocalDateTime.parse(app.expiryAt()).atZone(ZoneId.systemDefault()).toInstant();
       if (expiry.isBefore(Instant.now())) {
         return Future.failedFuture("EXPIRED");
       }
