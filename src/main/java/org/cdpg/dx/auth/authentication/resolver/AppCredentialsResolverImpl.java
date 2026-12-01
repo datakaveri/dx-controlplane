@@ -3,8 +3,6 @@ package org.cdpg.dx.auth.authentication.resolver;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.ZonedDateTime;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -31,7 +29,6 @@ import org.slf4j.LoggerFactory;
 public final class AppCredentialsResolverImpl implements AppCredentialsResolver {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(AppCredentialsResolverImpl.class);
-  private static final ZoneId IST = ZoneId.of("Asia/Kolkata");
 
   private final AppCredentialsService appCredentialsService;
   private final KeycloakUserService keycloakUserService;
@@ -91,8 +88,8 @@ public final class AppCredentialsResolverImpl implements AppCredentialsResolver 
     if (expiryAtStr != null && !expiryAtStr.isBlank()) {
       LocalDateTime expiryLdt = DateTimeHelper.parseDateTime(expiryAtStr);
       if (expiryLdt != null) {
-        ZonedDateTime expiryZdt = expiryLdt.atZone(IST);
-        if (expiryZdt.isBefore(ZonedDateTime.now(IST))) {
+        // expiry_at is stored zone-less in server (UTC) time; do not reinterpret it as IST.
+        if (expiryLdt.isBefore(LocalDateTime.now())) {
           return Future.failedFuture(new DxUnauthorizedException("Invalid app credentials"));
         }
       }
