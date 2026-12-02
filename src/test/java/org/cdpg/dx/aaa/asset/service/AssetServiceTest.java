@@ -55,6 +55,8 @@ class AssetServiceTest {
       id,
       assetId,
       userId,
+      null,
+      null,
       Status.PENDING.getStatus(),
       "dataset",
       new JsonObject().put("key", "value"),

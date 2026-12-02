@@ -577,15 +577,24 @@ paths:
         - Ingestion type(API/SFTP) APIs
       operationId: post-auth-v2-asset-request
       description: |
-        Creates a data ingestion request for the authenticated user for a specific asset
-        in the catalogue. The request is created in `PENDING` status and must be approved by a `cos_admin`.
+        Creates a data ingestion request for the authenticated user. The request is created in
+        `PENDING` status and must be approved by a `cos_admin`.
 
-        **Allowed Roles:** `provider`
+        The request can point at an existing catalogue asset (`asset_id`), or be raised before the
+        asset exists, for example to onboard an API for review before it is catalogued. In that
+        case `asset_id` is omitted and the API details go in `additional_info`.
+
+        **Allowed Roles:** `provider`, `org_admin`
 
         **Log Type:** `USER_ACTION`
       requestBody:
         description: |
-          - `asset_id`: The catalogue ID of the asset for which the request is to be created.
+          - `asset_id`: Optional. The catalogue ID of the asset for which the request is to be created.
+            When given, the asset must exist and the user must not already have a pending or granted
+            request for it. Omit it for an API that is not yet catalogued.
+          - `org_id`: Optional. The organisation the request belongs to.
+          - `requester_id`: Optional. The user the request is raised for, when it differs from the
+            submitting user.
           - `type`: The type of data ingestion.
 
             **Examples:** `SFTP`, `API`, `UNVERIFIED-SFTP`, `UNVERIFIED-API`
@@ -601,6 +610,14 @@ paths:
                   type: string
                   format: uuid
                   pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+                org_id:
+                  type: string
+                  format: uuid
+                  pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
+                requester_id:
+                  type: string
+                  format: uuid
+                  pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$
                 type:
                   type: string
                   example: UNVERIFIED-SFTP
@@ -611,7 +628,6 @@ paths:
                     testing, non-commercial, or academic purposes.
                   type: object
               required:
-                - asset_id
                 - type
       responses:
         '200':
@@ -677,6 +693,8 @@ paths:
         | `status`        | Filter by request status (e.g. `PENDING`, `GRANTED`, `REJECTED`) |
         | `userId`        | Filter by the ID of the user who made the request |
         | `assetId`       | Filter by the catalogue asset ID |
+        | `orgId`         | Filter by the organisation ID |
+        | `requesterId`   | Filter by the user the request was raised for |
         | `requestedAt`   | Filter by the time the request was made |
         | `updatedAt`     | Filter by the last updated time |
 
@@ -18908,6 +18926,16 @@ components:
       type: object
       properties:
         requestId:
+          type: string
+          format: uuid
+        asset_id:
+          type: string
+          format: uuid
+          description: Catalogue asset ID. Absent for requests raised before the asset is catalogued.
+        org_id:
+          type: string
+          format: uuid
+        requester_id:
           type: string
           format: uuid
         status:

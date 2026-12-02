@@ -19,6 +19,8 @@ public record AssetRequest (
     UUID id,
     UUID assetId,
     UUID userId,
+    UUID orgId,
+    UUID requesterId,
     String status,
     String type,
     JsonObject additionalInfo,
@@ -33,8 +35,10 @@ public record AssetRequest (
         json.containsKey(Constants.ASSET_REQUEST_ID)
           ? UUID.fromString(json.getString(Constants.ASSET_REQUEST_ID))
           : null,
-        UUID.fromString(requireNonNull(json.getString(Constants.ASSET_ID), Constants.ASSET_ID)),
+        optionalUuid(json, Constants.ASSET_ID),
         UUID.fromString(requireNonNull(json.getString(Constants.USER_ID), Constants.USER_ID)),
+        optionalUuid(json, Constants.ORG_ID),
+        optionalUuid(json, Constants.REQUESTER_ID),
         json.getString(Constants.STATUS) != null
           ? json.getString(Constants.STATUS)
           : Status.PENDING.getStatus(),
@@ -49,6 +53,11 @@ public record AssetRequest (
     }
   }
 
+  private static UUID optionalUuid(JsonObject json, String key) {
+    String value = json.getString(key);
+    return value == null || value.isBlank() ? null : UUID.fromString(value);
+  }
+
   @Override
   public JsonObject toJson() {
     JsonObject json = new JsonObject();
@@ -56,6 +65,8 @@ public record AssetRequest (
     if (id != null) json.put(Constants.ASSET_REQUEST_ID, id.toString());
     if(assetId!=null) json.put(Constants.ASSET_ID, assetId.toString());
     json.put(Constants.USER_ID, userId.toString());
+    if (orgId != null) json.put(Constants.ORG_ID, orgId.toString());
+    if (requesterId != null) json.put(Constants.REQUESTER_ID, requesterId.toString());
     if (additionalInfo != null) json.put(Constants.ADDITONAL_INFO, additionalInfo);
     if (status != null && !status.isEmpty()) json.put(Constants.STATUS, status);
     if (type != null) json.put(Constants.TYPE, type);
@@ -73,6 +84,8 @@ public record AssetRequest (
     if (id != null) map.put(Constants.ASSET_REQUEST_ID, id.toString());
     if(assetId!=null) map.put(Constants.ASSET_ID, assetId.toString());
     map.put(Constants.USER_ID, userId.toString());
+    if (orgId != null) map.put(Constants.ORG_ID, orgId.toString());
+    if (requesterId != null) map.put(Constants.REQUESTER_ID, requesterId.toString());
     if (additionalInfo != null) map.put(Constants.ADDITONAL_INFO, additionalInfo);
     if (status != null && !status.isEmpty()) map.put(Constants.STATUS, status);
     if (type != null) map.put(Constants.TYPE, type);
