@@ -88,6 +88,16 @@ AssetRequest:
     requestId:
       type: string
       format: uuid
+    asset_id:
+      type: string
+      format: uuid
+      description: Catalogue asset ID. Absent for requests raised before the asset is catalogued.
+    org_id:
+      type: string
+      format: uuid
+    requester_id:
+      type: string
+      format: uuid
     status:
       type: string
       enum:

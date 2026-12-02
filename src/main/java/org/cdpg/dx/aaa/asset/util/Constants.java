@@ -8,6 +8,8 @@ public class Constants {
   public static final String ASSET_REQUEST_ID = "id";
   public static final String USER_ID = "user_id";
   public static final String ASSET_ID = "asset_id";
+  public static final String ORG_ID = "org_id";
+  public static final String REQUESTER_ID = "requester_id";
   public static final String TYPE = "type";
   public static final String STATUS = "status";
   public static final String REQUESTED_AT = "requested_at";
@@ -20,6 +22,8 @@ public class Constants {
     "status", STATUS,
     "userId" , USER_ID,
     "assetId", ASSET_ID,
+    "orgId", ORG_ID,
+    "requesterId", REQUESTER_ID,
     "requestedAt",REQUESTED_AT ,
     "updatedAt", UPDATED_AT
   );
@@ -30,6 +34,8 @@ public class Constants {
     "status", STATUS,
     "userId" , USER_ID,
     "assetId", ASSET_ID,
+    "orgId", ORG_ID,
+    "requesterId", REQUESTER_ID,
     "requestedAt",REQUESTED_AT ,
     "updatedAt", UPDATED_AT
   );

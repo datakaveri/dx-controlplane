@@ -70,7 +70,6 @@ public class AssetHandler {
     }
 
     String userIdStr = user.subject();
-    String assetIdStr = assetRequestJson.getString(ASSET_ID);
 
     if (userIdStr == null || userIdStr.isEmpty()) {
       LOGGER.error("User ID is null or empty");
@@ -90,45 +89,51 @@ public class AssetHandler {
     }
 
     UUID assetId = assetRequest.assetId();
-    if (assetId == null) {
-      LOGGER.error("Asset ID is required for asset request");
-      ctx.fail(new DxBadRequestException("Asset ID is required"));
-      return;
-    }
 
-    GetItemRequest access = new GetItemRequest(assetIdStr,userIdStr);
-    itemService.getItem(access).compose(res->
-      assetService.getAssetRequestById(assetId,userId).onSuccess(existingRequest -> {
-      if (existingRequest == true) {
-        ctx.fail(new DxConflictException("Asset request already exists for asset ID and userId"));
-      } else {
-        keycloakUserService.getUserById(userId).compose(v -> {
-          if (v.roles() != null && v.roles().contains("provider")) {
-            LOGGER.info("User {} is authorized and creating asset request for asset {}", userId, assetId);
-            return assetService.createAssetRequest(assetRequest);
-          } else {
-            return Future.failedFuture(new DxForbiddenException("User is not authorized to create asset request"));
-          }
-        }).onSuccess(requests -> {
-//          AuditLog auditLog = AuditingHelper.createAuditLog(ctx.user(),
-//            RoutingContextHelper.getRequestPath(ctx), "POST", "Created Asset Request");
-//          RoutingContextHelper.setAuditingLog(ctx, auditLog);
-          UserActivityAuditLogBuilder auditLogBuilder =
-            AssetAuthAuditLogHelper.buildAudit(
-              ctx, requests.toJson(),AssetAuthAuditOperation.CREATE);
+    // asset_id is optional: an API onboarding request is raised before the API is catalogued.
+    // When it is given, the asset must exist and the user must not already have an active
+    // (pending/granted) request for it.
+    Future<Void> assetChecks =
+        assetId == null
+            ? Future.succeededFuture()
+            : itemService
+                .getItem(new GetItemRequest(assetId.toString(), userIdStr))
+                .compose(item -> assetService.getAssetRequestById(assetId, userId))
+                .compose(
+                    exists ->
+                        exists
+                            ? Future.failedFuture(
+                                new DxConflictException(
+                                    "Asset request already exists for asset ID and userId"))
+                            : Future.succeededFuture());
 
-          CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
-          ResponseBuilder.sendSuccess(ctx, "Created Asset Request", urnGenerator);
+    assetChecks
+        .compose(v -> keycloakUserService.getUserById(userId))
+        .compose(
+            owner -> {
+              if (owner.roles() != null
+                  && (owner.roles().contains("provider") || owner.roles().contains("org_admin"))) {
+                LOGGER.info("User {} creating asset request (asset {})", userId, assetId);
+                return assetService.createAssetRequest(assetRequest);
+              }
+              return Future.failedFuture(
+                  new DxForbiddenException("User is not authorized to create asset request"));
+            })
+        .onSuccess(
+            created -> {
+              UserActivityAuditLogBuilder auditLogBuilder =
+                  AssetAuthAuditLogHelper.buildAudit(
+                      ctx, created.toJson(), AssetAuthAuditOperation.CREATE);
+              CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
+              ResponseBuilder.sendSuccess(ctx, "Created Asset Request", urnGenerator);
 
-          emailComposer.sendEmailForAssetRequest(user);
-        }).onFailure(ctx::fail);
-
-      }
-    }).onFailure(err -> {
-      LOGGER.error("Error checking existing asset request: {}", err.getMessage(), err);
-      ctx.fail(new DxInternalServerErrorException("Error checking existing asset request"));
-    }));
-
+              emailComposer.sendEmailForAssetRequest(user);
+            })
+        .onFailure(
+            err -> {
+              LOGGER.error("Failed to create asset request: {}", err.getMessage(), err);
+              ctx.fail(err);
+            });
   }
 
   public void getAllAssetRequests(RoutingContext ctx) {
