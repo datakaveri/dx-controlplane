@@ -916,6 +916,10 @@ public class ItemServiceImpl implements ItemService {
         assetRequests.stream()
             .map(
                 assetRequest -> {
+                  // API onboarding requests may not reference a catalogue asset yet.
+                  if (assetRequest.assetId() == null) {
+                    return Future.succeededFuture(new AssetRequestResponse(assetRequest, null));
+                  }
                   GetItemRequest itemRequest =
                       new GetItemRequest(
                           assetRequest.assetId().toString(), assetRequest.userId().toString());
