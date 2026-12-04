@@ -91,7 +91,7 @@ class VisibilityServiceImplTest {
     JsonObject source =
         new JsonObject()
             .put("name", "Rainfall")
-            .put("type", new JsonArray().add("adex:Resource").add("adex:Dataset"))
+            .put("type", new JsonArray().add("adex:DataBank"))
             .put("organization", "Acme")
             .put("organizationId", UUID.randomUUID().toString())
             .put("ownerUserId", UUID.randomUUID().toString());
@@ -112,7 +112,7 @@ class VisibilityServiceImplTest {
           JsonObject item = json.get(0).getJsonObject("item");
           assertThat(item.getString("id")).isEqualTo(found.toString());
           assertThat(item.getString("name")).isEqualTo("Rainfall");
-          assertThat(item.getString("type")).isEqualTo("adex:Dataset");
+          assertThat(item.getString("type")).isEqualTo("adex:DataBank");
           assertThat(item.getString("organization")).isEqualTo("Acme");
           assertThat(json.get(1).getJsonObject("item")).isEqualTo(item);
 
