@@ -22,7 +22,8 @@ public record DelegationScopeConstraint(
   String scope,                         // NOT NULL ('*' allowed)
   String entityId,                        // NOT NULL ('*' allowed)
   String entityType,      // NOT NULL ('*' allowed)
-  LocalDateTime expiryAt                // NOT NULL
+  LocalDateTime expiryAt,               // NOT NULL
+  LocalDateTime createdAt               // DB default on insert
 ) implements BaseEntity<DelegationScopeConstraint> {
   private static final Logger LOGGER = LoggerFactory.getLogger(DelegationScopeConstraint.class);
 
@@ -50,6 +51,8 @@ public record DelegationScopeConstraint(
         "expiry_at"
       );
 
+      LocalDateTime createdAt = parseDateTime(json.getString("created_at"));
+
 
       String entityId = json.getString("entity_id")!=null
           ? json.getString("entity_id")
@@ -70,7 +73,8 @@ public record DelegationScopeConstraint(
         json.getString("scope"),
         entityId,
         entityType,
-        expiryAt
+        expiryAt,
+        createdAt
       );
 
     } catch (DxValidationException e) {
@@ -97,6 +101,7 @@ public record DelegationScopeConstraint(
     if (entityId != null) json.put("entityId", entityId);
     if (entityType != null) json.put("entityType", entityType);
     if (expiryAt != null) json.put("expiryAt", expiryAt.format(FORMATTER));
+    if (createdAt != null) json.put("createdAt", createdAt.format(FORMATTER));
 
     return json;
   }
@@ -115,6 +120,7 @@ public record DelegationScopeConstraint(
     if (entityId != null) map.put("entity_id", entityId);
     if (entityType != null) map.put("entity_type", entityType);
     if (expiryAt != null) map.put("expiry_at", expiryAt.format(FORMATTER));
+    if (createdAt != null) map.put("created_at", createdAt.format(FORMATTER));
 
     return map;
   }

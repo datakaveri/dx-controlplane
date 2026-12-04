@@ -156,6 +156,10 @@
                           expiryAt:
                             type: string
                             example: '2026-08-14T23:59:59'
+                          createdAt:
+                            type: string
+                            description: When this scope constraint was granted (server time).
+                            example: '2026-08-01T10:15:30'
             examples:
               entity_specific_constraint:
                 summary: Delegation with entity-specific constraint
@@ -176,6 +180,7 @@
                         entityId: dd96f3d9-9654-434d-882b-c35a9fa6fc35
                         entityType: adex:DataBank
                         expiryAt: '2026-08-14T23:59:59'
+                        createdAt: '2026-08-14T08:13:53'
 
               scope_without_entity_constraint:
                 summary: Delegation with scope-level constraint
@@ -196,6 +201,7 @@
                         entityId: '*'
                         entityType: '*'
                         expiryAt: '2026-08-10T23:59:59'
+                        createdAt: '2026-08-14T08:15:48'
 
               full_role_delegation:
                 summary: Full delegation with all scopes for the highest role
@@ -216,6 +222,7 @@
                         entityId: '*'
                         entityType: '*'
                         expiryAt: '2026-08-14T23:59:59'
+                        createdAt: '2026-08-14T08:17:05'
       '400':
         description: Bad Request - Invalid request body, missing required fields, or malformed UUIDs
         content:
@@ -341,6 +348,10 @@
                               type: string
                               pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$
                               example: '2026-08-13T23:59:59'
+                            createdAt:
+                              type: string
+                              description: When this scope constraint was granted (server time).
+                              example: '2026-08-01T10:15:30'
 
                       delegator:
                         type: object
@@ -480,6 +491,10 @@
                               type: string
                               pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$
                               example: '2026-08-10T12:02:59'
+                            createdAt:
+                              type: string
+                              description: When this scope constraint was granted (server time).
+                              example: '2026-08-01T10:15:30'
 
                       delegate:
                         type: object
@@ -669,6 +684,10 @@
                             type: string
                             pattern: ^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$
                             example: '2026-08-13T23:59:59'
+                          createdAt:
+                            type: string
+                            description: When this scope constraint was granted (server time).
+                            example: '2026-08-01T10:15:30'
 
                     delegator:
                       type: object
