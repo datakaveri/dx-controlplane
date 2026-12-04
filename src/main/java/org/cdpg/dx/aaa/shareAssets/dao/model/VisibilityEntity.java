@@ -20,11 +20,15 @@ public class VisibilityEntity implements BaseEntity<VisibilityEntity> {
   private String status;
   private LocalDateTime createdAt;
   private LocalDateTime updatedAt;
+  // Snapshot of the shared item's owning organization / department, taken at share time.
+  private UUID itemOrganizationId;
+  private UUID itemHierarchyNodeId;
 
   // Response-only enrichment (not persisted): resolved from Keycloak / organization service.
   private JsonObject userDetails;
   private JsonObject organizationDetails;
   private JsonObject sharedByDetails;
+  private JsonObject itemDetails;
 
   public VisibilityEntity() {}
 
@@ -57,6 +61,13 @@ public class VisibilityEntity implements BaseEntity<VisibilityEntity> {
         json.getString(DB_UPDATED_AT) != null
             ? LocalDateTime.parse(json.getString(DB_UPDATED_AT))
             : null;
+
+    this.itemOrganizationId = uuidOrNull(json.getString(DB_ITEM_ORGANIZATION_ID));
+    this.itemHierarchyNodeId = uuidOrNull(json.getString(DB_ITEM_HIERARCHY_NODE_ID));
+  }
+
+  private static UUID uuidOrNull(String value) {
+    return value != null && !value.isBlank() ? UUID.fromString(value) : null;
   }
 
   @Override
@@ -98,21 +109,36 @@ public class VisibilityEntity implements BaseEntity<VisibilityEntity> {
       map.put(DB_UPDATED_AT, updatedAt);
     }
 
+    if (itemOrganizationId != null) {
+      map.put(DB_ITEM_ORGANIZATION_ID, itemOrganizationId);
+    }
+
+    if (itemHierarchyNodeId != null) {
+      map.put(DB_ITEM_HIERARCHY_NODE_ID, itemHierarchyNodeId);
+    }
+
     return map;
   }
 
   public JsonObject toJson() {
 
-    return new JsonObject()
-        .put("id", id)
-        .put("itemId", itemId)
-        .put("visibilityType", visibilityType)
-        .put("user", userId != null ? detailsOrId(userDetails, userId) : null)
-        .put("organization", orgId != null ? detailsOrId(organizationDetails, orgId) : null)
-        .put("sharedBy", sharedBy != null ? detailsOrId(sharedByDetails, sharedBy) : null)
-        .put("status", status)
-        .put("createdAt", createdAt)
-        .put("updatedAt", updatedAt);
+    JsonObject json =
+        new JsonObject()
+            .put("id", id)
+            .put("itemId", itemId)
+            .put("visibilityType", visibilityType)
+            .put("user", userId != null ? detailsOrId(userDetails, userId) : null)
+            .put("organization", orgId != null ? detailsOrId(organizationDetails, orgId) : null)
+            .put("sharedBy", sharedBy != null ? detailsOrId(sharedByDetails, sharedBy) : null)
+            .put("status", status)
+            .put("createdAt", createdAt)
+            .put("updatedAt", updatedAt);
+
+    // Only the provider / org / department listings resolve item details.
+    if (itemDetails != null) {
+      json.put("item", itemDetails.copy().put("id", itemId != null ? itemId.toString() : null));
+    }
+    return json;
   }
 
   private static JsonObject detailsOrId(JsonObject details, UUID id) {
@@ -218,6 +244,29 @@ public class VisibilityEntity implements BaseEntity<VisibilityEntity> {
 
   public VisibilityEntity setSharedByDetails(JsonObject sharedByDetails) {
     this.sharedByDetails = sharedByDetails;
+    return this;
+  }
+
+  public VisibilityEntity setItemDetails(JsonObject itemDetails) {
+    this.itemDetails = itemDetails;
+    return this;
+  }
+
+  public UUID getItemOrganizationId() {
+    return itemOrganizationId;
+  }
+
+  public VisibilityEntity setItemOrganizationId(UUID itemOrganizationId) {
+    this.itemOrganizationId = itemOrganizationId;
+    return this;
+  }
+
+  public UUID getItemHierarchyNodeId() {
+    return itemHierarchyNodeId;
+  }
+
+  public VisibilityEntity setItemHierarchyNodeId(UUID itemHierarchyNodeId) {
+    this.itemHierarchyNodeId = itemHierarchyNodeId;
     return this;
   }
 }
