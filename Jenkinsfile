@@ -139,7 +139,7 @@ pipeline {
                   if (env.MIGRATION_CHANGED == 'true') {
                     tagSuffix += '-M'
                   }
-                  env.IMAGE_TAG = "${env.BRANCH_NAME}-${env.GIT_HASH}${tagSuffix}"
+                  env.IMAGE_TAG = "${env.BRANCH_NAME.replace('/', '-')}-${env.GIT_HASH}${tagSuffix}"
                   docker.withRegistry(registryUri, registryCredential) {
                     devImage.push(env.IMAGE_TAG)
                   }
