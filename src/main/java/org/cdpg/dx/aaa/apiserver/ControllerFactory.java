@@ -204,7 +204,11 @@ public class ControllerFactory {
     VisibilityDao visibilityDao = new VisibilityDaoImpl(infra.pgService());
     VisibilityService visibilityService =
         new VisibilityServiceImpl(
-            visibilityDao, shared.keycloakUserService(), shared.organizationService());
+            visibilityDao,
+            shared.keycloakUserService(),
+            shared.organizationService(),
+            infra.esService(),
+            docIndex);
 
     ListController listController =
         ListControllerFactory.createListController(
