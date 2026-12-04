@@ -1,0 +1,119 @@
+ShareUser:
+  type: object
+  description: A user resolved from Keycloak. Name/email fields are null if the lookup fails.
+  properties:
+    id: { type: string, format: uuid }
+    firstName: { type: string, nullable: true }
+    lastName: { type: string, nullable: true }
+    email: { type: string, nullable: true }
+    organization: { type: string, nullable: true }
+
+ShareRecord:
+  type: object
+  description: One share of a catalogue item with a user or an organization.
+  properties:
+    id:
+      type: string
+      format: uuid
+    itemId:
+      type: string
+      format: uuid
+    item:
+      type: object
+      description: |
+        The shared item, resolved from the catalogue. Absent if the item no longer exists or
+        could not be loaded.
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, nullable: true }
+        type: { type: string, nullable: true, example: adex:Dataset }
+        organizationId: { type: string, format: uuid, nullable: true }
+        organization: { type: string, nullable: true }
+        hierarchyNodeId: { type: string, format: uuid, nullable: true }
+        ownerId: { type: string, format: uuid, nullable: true }
+    visibilityType:
+      type: string
+      enum:
+        - USER
+        - ORGANIZATION
+    user:
+      type: object
+      allOf:
+        - $ref: '#/ShareUser'
+      nullable: true
+      description: Present when visibilityType is USER.
+    organization:
+      type: object
+      nullable: true
+      description: Present when visibilityType is ORGANIZATION.
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, nullable: true }
+    sharedBy:
+      $ref: '#/ShareUser'
+    status:
+      type: string
+      description: ACTIVE, or DELETED once the share has been revoked.
+      enum:
+        - ACTIVE
+        - DELETED
+    createdAt:
+      type: string
+      format: date-time
+    updatedAt:
+      type: string
+      format: date-time
+
+ShareListResponse:
+  type: object
+  properties:
+    type:
+      type: string
+      example: urn:dx:controlPlane:success
+    title:
+      type: string
+      example: Success
+    result:
+      type: array
+      items:
+        $ref: '#/ShareRecord'
+    paginationInfo:
+      $ref: pagination.yaml#/PaginationInfo
+  example:
+    type: urn:dx:controlPlane:success
+    title: Success
+    result:
+      - id: 14447a8f-f43e-4145-820a-81c13e978fdb
+        itemId: 96c1c3d4-3856-491a-9340-405e35db80c1
+        item:
+          id: 96c1c3d4-3856-491a-9340-405e35db80c1
+          name: Rainfall Observations
+          type: adex:Dataset
+          organizationId: 74e3b919-1d1b-44de-ace1-504f1887fdd3
+          organization: Provider Org
+          hierarchyNodeId: 5b7a1e2c-0d4f-4a7e-9a61-2b3c4d5e6f70
+          ownerId: 2f945b8d-0cc8-4c5d-9a3e-53fa88e6e9b2
+        visibilityType: USER
+        user:
+          id: c43dfe14-5f4f-4b77-90e1-f9945574d226
+          firstName: Ravi
+          lastName: Kumar
+          email: ravi.kumar@example.com
+          organization: Example Org
+        organization: null
+        sharedBy:
+          id: 2f945b8d-0cc8-4c5d-9a3e-53fa88e6e9b2
+          firstName: Asha
+          lastName: Rao
+          email: asha.rao@example.com
+          organization: Provider Org
+        status: ACTIVE
+        createdAt: 2026-05-25T10:13:44.345666
+        updatedAt: 2026-05-25T10:13:44.345666
+    paginationInfo:
+      page: 1
+      size: 10
+      totalCount: 1
+      totalPages: 1
+      hasNext: false
+      hasPrevious: false

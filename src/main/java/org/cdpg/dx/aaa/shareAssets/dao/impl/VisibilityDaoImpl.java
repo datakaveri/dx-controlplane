@@ -4,6 +4,7 @@ import static org.cdpg.dx.aaa.shareAssets.util.Constants.*;
 
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -12,9 +13,11 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cdpg.dx.aaa.shareAssets.dao.VisibilityDao;
 import org.cdpg.dx.aaa.shareAssets.dao.model.VisibilityEntity;
+import org.cdpg.dx.common.request.PaginatedRequest;
 import org.cdpg.dx.database.postgres.base.dao.AbstractBaseDAO;
 import org.cdpg.dx.database.postgres.models.Condition;
 import org.cdpg.dx.database.postgres.models.InsertQuery;
+import org.cdpg.dx.database.postgres.models.PaginatedResult;
 import org.cdpg.dx.database.postgres.models.QueryResult;
 import org.cdpg.dx.database.postgres.models.SelectQuery;
 import org.cdpg.dx.database.postgres.models.UpdateQuery;
@@ -29,19 +32,55 @@ public class VisibilityDaoImpl extends AbstractBaseDAO<VisibilityEntity> impleme
   }
 
   @Override
-  public Future<Void> shareWithUsers(UUID itemId, UUID sharedBy, List<UUID> userIds) {
+  public Future<Void> shareWithUsers(
+      UUID itemId, UUID sharedBy, List<UUID> userIds, ItemScope itemScope) {
     LOGGER.debug("Inside share with users...");
+    return insertShares(itemId, USER, DB_USER_ID, userIds, sharedBy, itemScope);
+  }
 
+  @Override
+  public Future<Void> shareWithOrganizations(
+      UUID itemId, UUID sharedBy, List<UUID> orgIds, ItemScope itemScope) {
+    return insertShares(itemId, ORGANIZATION, DB_ORG_ID, orgIds, sharedBy, itemScope);
+  }
+
+  /** One row per target; the item scope columns are written only when known. */
+  private Future<Void> insertShares(
+      UUID itemId,
+      String shareType,
+      String targetColumn,
+      List<UUID> targetIds,
+      UUID sharedBy,
+      ItemScope itemScope) {
+
+    ItemScope scope = itemScope != null ? itemScope : ItemScope.NONE;
     List<Future<QueryResult>> futures = new ArrayList<>();
 
-    for (UUID userId : userIds) {
+    for (UUID targetId : targetIds) {
+
+      List<String> columns =
+          new ArrayList<>(
+              List.of(DB_ITEM_ID, DB_SHARE_TYPE, targetColumn, DB_SHARED_BY, DB_STATUS));
+      List<Object> values =
+          new ArrayList<>(
+              List.of(
+                  itemId.toString(),
+                  shareType,
+                  targetId.toString(),
+                  sharedBy.toString(),
+                  ACTIVE));
+
+      if (scope.organizationId() != null) {
+        columns.add(DB_ITEM_ORGANIZATION_ID);
+        values.add(scope.organizationId().toString());
+      }
+      if (scope.hierarchyNodeId() != null) {
+        columns.add(DB_ITEM_HIERARCHY_NODE_ID);
+        values.add(scope.hierarchyNodeId().toString());
+      }
 
       InsertQuery query =
-          new InsertQuery()
-              .setTable(SHARE_TABLE)
-              .setColumns(List.of(DB_ITEM_ID, DB_SHARE_TYPE, DB_USER_ID, DB_SHARED_BY, DB_STATUS))
-              .setValues(
-                  List.of(itemId.toString(), USER, userId.toString(), sharedBy.toString(), ACTIVE));
+          new InsertQuery().setTable(SHARE_TABLE).setColumns(columns).setValues(values);
 
       futures.add(postgresService.insert(query));
     }
@@ -50,28 +89,8 @@ public class VisibilityDaoImpl extends AbstractBaseDAO<VisibilityEntity> impleme
   }
 
   @Override
-  public Future<Void> shareWithOrganizations(UUID itemId, UUID sharedBy, List<UUID> orgIds) {
-
-    List<Future<QueryResult>> futures = new ArrayList<>();
-
-    for (UUID orgId : orgIds) {
-
-      InsertQuery query =
-          new InsertQuery()
-              .setTable(SHARE_TABLE)
-              .setColumns(List.of(DB_ITEM_ID, DB_SHARE_TYPE, DB_ORG_ID, DB_SHARED_BY, DB_STATUS))
-              .setValues(
-                  List.of(
-                      itemId.toString(),
-                      ORGANIZATION,
-                      orgId.toString(),
-                      sharedBy.toString(),
-                      ACTIVE));
-
-      futures.add(postgresService.insert(query));
-    }
-
-    return Future.all(new ArrayList<>(futures)).mapEmpty();
+  public Future<PaginatedResult<VisibilityEntity>> listShares(PaginatedRequest request) {
+    return getAllWithFilters(request);
   }
 
   @Override
@@ -129,14 +148,7 @@ public class VisibilityDaoImpl extends AbstractBaseDAO<VisibilityEntity> impleme
                 new Condition(DB_STATUS, Condition.Operator.EQUALS, List.of(ACTIVE))),
             Condition.LogicalOperator.AND);
 
-    UpdateQuery query =
-        new UpdateQuery()
-            .setTable(SHARE_TABLE)
-            .setColumns(List.of(DB_STATUS))
-            .setValues(List.of(DELETED))
-            .setCondition(condition);
-
-    return postgresService.update(query).mapEmpty();
+    return postgresService.update(revokeQuery(condition)).mapEmpty();
   }
 
   @Override
@@ -153,14 +165,20 @@ public class VisibilityDaoImpl extends AbstractBaseDAO<VisibilityEntity> impleme
                 new Condition(DB_STATUS, Condition.Operator.EQUALS, List.of(ACTIVE))),
             Condition.LogicalOperator.AND);
 
-    UpdateQuery query =
-        new UpdateQuery()
-            .setTable(SHARE_TABLE)
-            .setColumns(List.of(DB_STATUS))
-            .setValues(List.of(DELETED))
-            .setCondition(condition);
+    return postgresService.update(revokeQuery(condition)).mapEmpty();
+  }
 
-    return postgresService.update(query).mapEmpty();
+  /**
+   * Marks the matching shares DELETED and stamps updated_at with the revoke time, so listings
+   * sorted by updatedAt order revoked shares by when they were revoked. Zone-less server time,
+   * matching the created_at / updated_at defaults.
+   */
+  private static UpdateQuery revokeQuery(Condition condition) {
+    return new UpdateQuery()
+        .setTable(SHARE_TABLE)
+        .setColumns(List.of(DB_STATUS, DB_UPDATED_AT))
+        .setValues(List.of(DELETED, LocalDateTime.now().toString()))
+        .setCondition(condition);
   }
 
   @Override

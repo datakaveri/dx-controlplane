@@ -242,3 +242,47 @@ DepartmentScopeParam:
     - own
     - sub
     default: all
+ShareStatusParam:
+  name: status
+  in: query
+  description: Filter shares by status. `DELETED` is a revoked share. Returns both if omitted.
+  required: false
+  schema:
+    type: string
+    enum:
+    - ACTIVE
+    - DELETED
+ShareTypeParam:
+  name: shareType
+  in: query
+  description: Filter shares by target type. Returns both if omitted.
+  required: false
+  schema:
+    type: string
+    enum:
+    - USER
+    - ORGANIZATION
+ShareItemIdParam:
+  name: itemId
+  in: query
+  description: Only shares of this catalogue item.
+  required: false
+  schema:
+    type: string
+    format: uuid
+ShareProviderIdParam:
+  name: providerId
+  in: query
+  description: Only shares made by this provider (the item owner).
+  required: false
+  schema:
+    type: string
+    format: uuid
+ShareSortParam:
+  name: sort
+  in: query
+  description: 'Sort by `createdAt` or `updatedAt`, as `field:asc` or `field:desc`; up to 3 fields separated by `;`. Defaults to `updatedAt:desc`.'
+  required: false
+  schema:
+    type: string
+  example: createdAt:desc
