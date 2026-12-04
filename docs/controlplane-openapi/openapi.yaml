@@ -456,6 +456,12 @@ paths:
     $ref: paths/share-assets.yaml#/~1iudx~1v2~1cat~1assets~1share
   /iudx/v2/cat/assets/shared-with-me:
     $ref: paths/share-assets.yaml#/~1iudx~1v2~1cat~1assets~1shared-with-me
+  /iudx/v2/cat/assets/share/provider:
+    $ref: paths/share-assets.yaml#/~1iudx~1v2~1cat~1assets~1share~1provider
+  /iudx/v2/cat/assets/share/organisation:
+    $ref: paths/share-assets.yaml#/~1iudx~1v2~1cat~1assets~1share~1organisation
+  /iudx/v2/cat/assets/share/organisation/department:
+    $ref: paths/share-assets.yaml#/~1iudx~1v2~1cat~1assets~1share~1organisation~1department
   /iudx/v2/resource_servers:
     $ref: paths/resource-servers.yaml#/~1iudx~1v2~1resource_servers
   /iudx/v2/resource_servers/{id}:

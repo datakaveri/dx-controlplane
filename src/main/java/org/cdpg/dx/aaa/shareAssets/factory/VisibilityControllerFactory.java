@@ -1,5 +1,6 @@
 package org.cdpg.dx.aaa.shareAssets.factory;
 
+import org.cdpg.dx.aaa.organization.handler.DeptAdminAccessHandler;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.aaa.shareAssets.controller.VisibilityController;
 import org.cdpg.dx.aaa.shareAssets.dao.VisibilityDao;
@@ -21,9 +22,15 @@ public class VisibilityControllerFactory {
       String docIndex,
       URNGenerator unrGenerator) {
     VisibilityDao visibilityDao = new VisibilityDaoImpl(postgresService);
-    VisibilityService visibilityService = new VisibilityServiceImpl(visibilityDao,
-        keycloakUserService, organizationService);
+    VisibilityService visibilityService =
+        new VisibilityServiceImpl(
+            visibilityDao, keycloakUserService, organizationService, elasticsearchService, docIndex);
     return new VisibilityController(
-        visibilityService, elasticsearchService, keycloakUserService, docIndex, unrGenerator);
+        visibilityService,
+        elasticsearchService,
+        keycloakUserService,
+        DeptAdminAccessHandler.create(postgresService),
+        docIndex,
+        unrGenerator);
   }
 }

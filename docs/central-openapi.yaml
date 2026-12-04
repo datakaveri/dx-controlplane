@@ -14302,6 +14302,206 @@ paths:
           source: |
             curl --location --request GET 'https://${HOSTNAME}/iudx/v2/cat/assets/shared-with-me' \
             --header 'Authorization: Bearer <token>'
+  /iudx/v2/cat/assets/share/provider:
+    get:
+      tags:
+        - Share Assets
+      summary: List shares made by the provider
+      description: |
+        Returns a paginated list of every share the calling provider has made on their own
+        catalogue items, with users or with organizations, across all of their items.
+
+        For a delegated call the delegator's shares are returned.
+
+        Both active and revoked shares are returned unless `status` is given. Each record
+        carries the shared item's name, type and organization from the catalogue.
+      operationId: get-cat-v2-asset-shares-provider
+      security:
+        - authorization: []
+      parameters:
+        - $ref: '#/components/parameters/ShareStatusParam'
+        - $ref: '#/components/parameters/ShareTypeParam'
+        - $ref: '#/components/parameters/ShareItemIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+        - $ref: '#/components/parameters/ShareSortParam'
+        - $ref: '#/components/parameters/TimeParam'
+        - $ref: '#/components/parameters/EndTimeParam'
+        - $ref: '#/components/parameters/TimeRelParam'
+      responses:
+        '200':
+          description: Shares fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareListResponse'
+        '400':
+          description: Invalid query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                type: urn:dx:controlPlane:badRequest
+                title: Bad Request
+                detail: 'Invalid query parameter: foo'
+        '401':
+          description: Missing or invalid authentication token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+              example:
+                type: urn:dx:controlPlane:notAuthorized
+                title: Not Authorized
+                detail: Missing or invalid Bearer token
+        '403':
+          description: Caller is not a provider
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                type: urn:dx:controlPlane:forbidden
+                title: Forbidden
+                detail: User does not have the required role.
+      x-codeSamples:
+        - lang: cURL
+          label: list provider shares
+          source: |
+            curl --location 'https://${HOSTNAME}/iudx/v2/cat/assets/share/provider?status=ACTIVE&page=1&size=10' \
+            --header 'Authorization: Bearer <token>'
+  /iudx/v2/cat/assets/share/organisation:
+    get:
+      tags:
+        - Share Assets
+      summary: List shares on the organisation's items (Org Admin)
+      description: |
+        Returns a paginated list of the shares made by every provider of the caller's
+        organization on items owned by that organization.
+
+        Restricted to org_admins. Use `providerId` to narrow to one provider's shares.
+        Both active and revoked shares are returned unless `status` is given.
+      operationId: get-cat-v2-asset-shares-organisation
+      security:
+        - authorization: []
+      parameters:
+        - $ref: '#/components/parameters/ShareStatusParam'
+        - $ref: '#/components/parameters/ShareTypeParam'
+        - $ref: '#/components/parameters/ShareItemIdParam'
+        - $ref: '#/components/parameters/ShareProviderIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+        - $ref: '#/components/parameters/ShareSortParam'
+        - $ref: '#/components/parameters/TimeParam'
+        - $ref: '#/components/parameters/EndTimeParam'
+        - $ref: '#/components/parameters/TimeRelParam'
+      responses:
+        '200':
+          description: Shares fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareListResponse'
+        '400':
+          description: Invalid query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid authentication token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+              example:
+                type: urn:dx:controlPlane:notAuthorized
+                title: Not Authorized
+                detail: Missing or invalid Bearer token
+        '403':
+          description: Caller is not an org_admin, or is not part of an organization
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                type: urn:dx:controlPlane:forbidden
+                title: Forbidden
+                detail: User does not have the required role.
+      x-codeSamples:
+        - lang: cURL
+          label: list organisation shares
+          source: |
+            curl --location 'https://${HOSTNAME}/iudx/v2/cat/assets/share/organisation?page=1&size=10' \
+            --header 'Authorization: Bearer <token>'
+  /iudx/v2/cat/assets/share/organisation/department:
+    get:
+      tags:
+        - Share Assets
+      summary: List shares on the department's items (Dept Admin)
+      description: |
+        Returns a paginated list of the shares made on items owned by the department the
+        caller administers or any of its sub-departments. Items with no owning department
+        are not included.
+
+        Restricted to dept_admins -- the org_admin uses the organisation-level endpoint
+        instead. Use `providerId` to narrow to one provider's shares. Both active and revoked
+        shares are returned unless `status` is given.
+      operationId: get-cat-v2-asset-shares-department
+      security:
+        - authorization: []
+      parameters:
+        - $ref: '#/components/parameters/DepartmentScopeParam'
+        - $ref: '#/components/parameters/ShareStatusParam'
+        - $ref: '#/components/parameters/ShareTypeParam'
+        - $ref: '#/components/parameters/ShareItemIdParam'
+        - $ref: '#/components/parameters/ShareProviderIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+        - $ref: '#/components/parameters/ShareSortParam'
+        - $ref: '#/components/parameters/TimeParam'
+        - $ref: '#/components/parameters/EndTimeParam'
+        - $ref: '#/components/parameters/TimeRelParam'
+      responses:
+        '200':
+          description: Shares fetched successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShareListResponse'
+        '400':
+          description: Invalid query parameter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Missing or invalid authentication token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+              example:
+                type: urn:dx:controlPlane:notAuthorized
+                title: Not Authorized
+                detail: Missing or invalid Bearer token
+        '403':
+          description: Caller is not a dept_admin
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                type: urn:dx:controlPlane:forbidden
+                title: Forbidden
+                detail: Only a department admin can access this endpoint
+      x-codeSamples:
+        - lang: cURL
+          label: list department shares
+          source: |
+            curl --location 'https://${HOSTNAME}/iudx/v2/cat/assets/share/organisation/department?departmentScope=all' \
+            --header 'Authorization: Bearer <token>'
   /iudx/v2/resource_servers:
     get:
       summary: List Resource Servers
@@ -18952,6 +19152,50 @@ components:
       schema:
         type: string
       example: quantum
+    ShareStatusParam:
+      name: status
+      in: query
+      description: Filter shares by status. `DELETED` is a revoked share. Returns both if omitted.
+      required: false
+      schema:
+        type: string
+        enum:
+          - ACTIVE
+          - DELETED
+    ShareTypeParam:
+      name: shareType
+      in: query
+      description: Filter shares by target type. Returns both if omitted.
+      required: false
+      schema:
+        type: string
+        enum:
+          - USER
+          - ORGANIZATION
+    ShareItemIdParam:
+      name: itemId
+      in: query
+      description: Only shares of this catalogue item.
+      required: false
+      schema:
+        type: string
+        format: uuid
+    ShareSortParam:
+      name: sort
+      in: query
+      description: Sort by `createdAt` or `updatedAt`, as `field:asc` or `field:desc`; up to 3 fields separated by `;`. Defaults to `updatedAt:desc`.
+      required: false
+      schema:
+        type: string
+      example: createdAt:desc
+    ShareProviderIdParam:
+      name: providerId
+      in: query
+      description: Only shares made by this provider (the item owner).
+      required: false
+      schema:
+        type: string
+        format: uuid
   schemas:
     AssetSummary:
       type: object
@@ -26960,3 +27204,152 @@ components:
         updatedAt:
           type: string
           format: date-time
+    ShareUser:
+      type: object
+      description: A user resolved from Keycloak. Name/email fields are null if the lookup fails.
+      properties:
+        id:
+          type: string
+          format: uuid
+        firstName:
+          type: string
+          nullable: true
+        lastName:
+          type: string
+          nullable: true
+        email:
+          type: string
+          nullable: true
+        organization:
+          type: string
+          nullable: true
+    ShareRecord:
+      type: object
+      description: One share of a catalogue item with a user or an organization.
+      properties:
+        id:
+          type: string
+          format: uuid
+        itemId:
+          type: string
+          format: uuid
+        item:
+          type: object
+          description: |
+            The shared item, resolved from the catalogue. Absent if the item no longer exists or
+            could not be loaded.
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+              nullable: true
+            type:
+              type: string
+              nullable: true
+              example: adex:DataBank
+            organizationId:
+              type: string
+              format: uuid
+              nullable: true
+            organization:
+              type: string
+              nullable: true
+            hierarchyNodeId:
+              type: string
+              format: uuid
+              nullable: true
+            ownerId:
+              type: string
+              format: uuid
+              nullable: true
+        visibilityType:
+          type: string
+          enum:
+            - USER
+            - ORGANIZATION
+        user:
+          type: object
+          allOf:
+            - $ref: '#/components/schemas/ShareUser'
+          nullable: true
+          description: Present when visibilityType is USER.
+        organization:
+          type: object
+          nullable: true
+          description: Present when visibilityType is ORGANIZATION.
+          properties:
+            id:
+              type: string
+              format: uuid
+            name:
+              type: string
+              nullable: true
+        sharedBy:
+          $ref: '#/components/schemas/ShareUser'
+        status:
+          type: string
+          description: ACTIVE, or DELETED once the share has been revoked.
+          enum:
+            - ACTIVE
+            - DELETED
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    ShareListResponse:
+      type: object
+      properties:
+        type:
+          type: string
+          example: urn:dx:controlPlane:success
+        title:
+          type: string
+          example: Success
+        result:
+          type: array
+          items:
+            $ref: '#/components/schemas/ShareRecord'
+        paginationInfo:
+          $ref: '#/components/schemas/PaginationInfo'
+      example:
+        type: urn:dx:controlPlane:success
+        title: Success
+        result:
+          - id: 14447a8f-f43e-4145-820a-81c13e978fdb
+            itemId: 96c1c3d4-3856-491a-9340-405e35db80c1
+            item:
+              id: 96c1c3d4-3856-491a-9340-405e35db80c1
+              name: Rainfall Observations
+              type: adex:DataBank
+              organizationId: 74e3b919-1d1b-44de-ace1-504f1887fdd3
+              organization: Provider Org
+              hierarchyNodeId: 5b7a1e2c-0d4f-4a7e-9a61-2b3c4d5e6f70
+              ownerId: 2f945b8d-0cc8-4c5d-9a3e-53fa88e6e9b2
+            visibilityType: USER
+            user:
+              id: c43dfe14-5f4f-4b77-90e1-f9945574d226
+              firstName: Ravi
+              lastName: Kumar
+              email: ravi.kumar@example.com
+              organization: Example Org
+            organization: null
+            sharedBy:
+              id: 2f945b8d-0cc8-4c5d-9a3e-53fa88e6e9b2
+              firstName: Asha
+              lastName: Rao
+              email: asha.rao@example.com
+              organization: Provider Org
+            status: ACTIVE
+            createdAt: '2026-05-25T10:13:44.345666'
+            updatedAt: '2026-05-25T10:13:44.345666'
+        paginationInfo:
+          page: 1
+          size: 10
+          totalCount: 1
+          totalPages: 1
+          hasNext: false
+          hasPrevious: false

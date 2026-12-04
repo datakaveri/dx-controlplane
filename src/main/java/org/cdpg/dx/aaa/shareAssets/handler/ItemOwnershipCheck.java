@@ -24,10 +24,15 @@ import org.cdpg.dx.database.elastic.service.ElasticsearchService;
  * <p>The itemId is read from the JSON body (share / revoke) or, when there is no body, from the
  * {@code itemId} query parameter (list). For delegated calls the principal's sub is the delegator,
  * so a delegatee can manage shares only on the delegator's own items.
+ *
+ * <p>On success the item's catalogue document is left on the context under {@link #ITEM_SOURCE_KEY}
+ * (see {@link #itemSourceOf}), so the share handler can snapshot its organization / department.
  */
 public class ItemOwnershipCheck implements Handler<RoutingContext> {
 
   private static final Logger LOGGER = LogManager.getLogger(ItemOwnershipCheck.class);
+
+  public static final String ITEM_SOURCE_KEY = "shareItemSource";
 
   private final ElasticsearchService elasticsearchService;
   private final String docIndex;
@@ -53,14 +58,16 @@ public class ItemOwnershipCheck implements Handler<RoutingContext> {
     DxUser user = RoutingContextHelper.fromPrincipal(ctx);
     String callerId = user.sub() != null ? user.sub().toString() : null;
 
-    fetchOwnerId(itemId)
+    fetchItemSource(itemId)
         .onSuccess(
-            ownerId -> {
+            source -> {
+              String ownerId = source.getString(PROVIDER_USER_ID);
               if (ownerId == null || callerId == null || !ownerId.equalsIgnoreCase(callerId)) {
                 LOGGER.warn("User {} is not the owner of item {}", callerId, itemId);
                 ctx.fail(new DxForbiddenException("User is not the owner of the asset"));
                 return;
               }
+              ctx.put(ITEM_SOURCE_KEY, source);
               ctx.next();
             })
         .onFailure(
@@ -86,8 +93,13 @@ public class ItemOwnershipCheck implements Handler<RoutingContext> {
     return ctx.queryParams().get("itemId");
   }
 
-  /** Resolves the item's owner id; fails with 404 if the item does not exist. */
-  private Future<String> fetchOwnerId(String itemId) {
+  /** The catalogue document of the item checked by this handler, or null if it did not run. */
+  public static JsonObject itemSourceOf(RoutingContext ctx) {
+    return ctx.get(ITEM_SOURCE_KEY);
+  }
+
+  /** Resolves the item's catalogue document; fails with 404 if the item does not exist. */
+  private Future<JsonObject> fetchItemSource(String itemId) {
 
     QueryModel queryModel = new QueryDecoder().getItemIdQueryModel(itemId);
 
@@ -100,8 +112,7 @@ public class ItemOwnershipCheck implements Handler<RoutingContext> {
                 return Future.failedFuture(new DxNotFoundException("Item not found"));
               }
               JsonObject source = response.getSource();
-              return Future.succeededFuture(
-                  source != null ? source.getString(PROVIDER_USER_ID) : null);
+              return Future.succeededFuture(source != null ? source : new JsonObject());
             });
   }
 }

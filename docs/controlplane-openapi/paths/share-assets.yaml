@@ -573,3 +573,206 @@
         source: |
           curl --location --request GET 'https://${HOSTNAME}/iudx/v2/cat/assets/shared-with-me' \
           --header 'Authorization: Bearer <token>'
+
+/iudx/v2/cat/assets/share/provider:
+  get:
+    tags:
+      - Share Assets
+    summary: List shares made by the provider
+    description: |
+      Returns a paginated list of every share the calling provider has made on their own
+      catalogue items, with users or with organizations, across all of their items.
+
+      For a delegated call the delegator's shares are returned.
+
+      Both active and revoked shares are returned unless `status` is given. Each record
+      carries the shared item's name, type and organization from the catalogue.
+    operationId: get-cat-v2-asset-shares-provider
+    security:
+      - authorization: []
+    parameters:
+      - $ref: ../components/parameters.yaml#/ShareStatusParam
+      - $ref: ../components/parameters.yaml#/ShareTypeParam
+      - $ref: ../components/parameters.yaml#/ShareItemIdParam
+      - $ref: ../components/parameters.yaml#/PageParam
+      - $ref: ../components/parameters.yaml#/SizeParam
+      - $ref: ../components/parameters.yaml#/ShareSortParam
+      - $ref: ../components/parameters.yaml#/TimeParam
+      - $ref: ../components/parameters.yaml#/EndTimeParam
+      - $ref: ../components/parameters.yaml#/TimeRelParam
+    responses:
+      '200':
+        description: Shares fetched successfully
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/share.yaml#/ShareListResponse
+      '400':
+        description: Invalid query parameter
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/common.yaml#/ErrorResponse
+            example:
+              type: urn:dx:controlPlane:badRequest
+              title: Bad Request
+              detail: 'Invalid query parameter: foo'
+      '401':
+        description: Missing or invalid authentication token
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/common.yaml#/Unauthorized
+            example:
+              type: urn:dx:controlPlane:notAuthorized
+              title: Not Authorized
+              detail: Missing or invalid Bearer token
+      '403':
+        description: Caller is not a provider
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/common.yaml#/ErrorResponse
+            example:
+              type: urn:dx:controlPlane:forbidden
+              title: Forbidden
+              detail: User does not have the required role.
+    x-codeSamples:
+      - lang: cURL
+        label: list provider shares
+        source: |
+          curl --location 'https://${HOSTNAME}/iudx/v2/cat/assets/share/provider?status=ACTIVE&page=1&size=10' \
+          --header 'Authorization: Bearer <token>'
+
+/iudx/v2/cat/assets/share/organisation:
+  get:
+    tags:
+      - Share Assets
+    summary: List shares on the organisation's items (Org Admin)
+    description: |
+      Returns a paginated list of the shares made by every provider of the caller's
+      organization on items owned by that organization.
+
+      Restricted to org_admins. Use `providerId` to narrow to one provider's shares.
+      Both active and revoked shares are returned unless `status` is given.
+    operationId: get-cat-v2-asset-shares-organisation
+    security:
+      - authorization: []
+    parameters:
+      - $ref: ../components/parameters.yaml#/ShareStatusParam
+      - $ref: ../components/parameters.yaml#/ShareTypeParam
+      - $ref: ../components/parameters.yaml#/ShareItemIdParam
+      - $ref: ../components/parameters.yaml#/ShareProviderIdParam
+      - $ref: ../components/parameters.yaml#/PageParam
+      - $ref: ../components/parameters.yaml#/SizeParam
+      - $ref: ../components/parameters.yaml#/ShareSortParam
+      - $ref: ../components/parameters.yaml#/TimeParam
+      - $ref: ../components/parameters.yaml#/EndTimeParam
+      - $ref: ../components/parameters.yaml#/TimeRelParam
+    responses:
+      '200':
+        description: Shares fetched successfully
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/share.yaml#/ShareListResponse
+      '400':
+        description: Invalid query parameter
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/common.yaml#/ErrorResponse
+      '401':
+        description: Missing or invalid authentication token
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/common.yaml#/Unauthorized
+            example:
+              type: urn:dx:controlPlane:notAuthorized
+              title: Not Authorized
+              detail: Missing or invalid Bearer token
+      '403':
+        description: Caller is not an org_admin, or is not part of an organization
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/common.yaml#/ErrorResponse
+            example:
+              type: urn:dx:controlPlane:forbidden
+              title: Forbidden
+              detail: User does not have the required role.
+    x-codeSamples:
+      - lang: cURL
+        label: list organisation shares
+        source: |
+          curl --location 'https://${HOSTNAME}/iudx/v2/cat/assets/share/organisation?page=1&size=10' \
+          --header 'Authorization: Bearer <token>'
+
+/iudx/v2/cat/assets/share/organisation/department:
+  get:
+    tags:
+      - Share Assets
+    summary: List shares on the department's items (Dept Admin)
+    description: |
+      Returns a paginated list of the shares made on items owned by the department the
+      caller administers or any of its sub-departments. Items with no owning department
+      are not included.
+
+      Restricted to dept_admins -- the org_admin uses the organisation-level endpoint
+      instead. Use `providerId` to narrow to one provider's shares. Both active and revoked
+      shares are returned unless `status` is given.
+    operationId: get-cat-v2-asset-shares-department
+    security:
+      - authorization: []
+    parameters:
+      - $ref: ../components/parameters.yaml#/DepartmentScopeParam
+      - $ref: ../components/parameters.yaml#/ShareStatusParam
+      - $ref: ../components/parameters.yaml#/ShareTypeParam
+      - $ref: ../components/parameters.yaml#/ShareItemIdParam
+      - $ref: ../components/parameters.yaml#/ShareProviderIdParam
+      - $ref: ../components/parameters.yaml#/PageParam
+      - $ref: ../components/parameters.yaml#/SizeParam
+      - $ref: ../components/parameters.yaml#/ShareSortParam
+      - $ref: ../components/parameters.yaml#/TimeParam
+      - $ref: ../components/parameters.yaml#/EndTimeParam
+      - $ref: ../components/parameters.yaml#/TimeRelParam
+    responses:
+      '200':
+        description: Shares fetched successfully
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/share.yaml#/ShareListResponse
+      '400':
+        description: Invalid query parameter
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/common.yaml#/ErrorResponse
+      '401':
+        description: Missing or invalid authentication token
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/common.yaml#/Unauthorized
+            example:
+              type: urn:dx:controlPlane:notAuthorized
+              title: Not Authorized
+              detail: Missing or invalid Bearer token
+      '403':
+        description: Caller is not a dept_admin
+        content:
+          application/json:
+            schema:
+              $ref: ../components/schemas/common.yaml#/ErrorResponse
+            example:
+              type: urn:dx:controlPlane:forbidden
+              title: Forbidden
+              detail: Only a department admin can access this endpoint
+    x-codeSamples:
+      - lang: cURL
+        label: list department shares
+        source: |
+          curl --location 'https://${HOSTNAME}/iudx/v2/cat/assets/share/organisation/department?departmentScope=all' \
+          --header 'Authorization: Bearer <token>'
