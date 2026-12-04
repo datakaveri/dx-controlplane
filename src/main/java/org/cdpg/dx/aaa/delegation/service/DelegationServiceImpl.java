@@ -110,6 +110,8 @@ public class DelegationServiceImpl implements DelegationService {
                   constraint.put("entityType", row.getString("entity_type"));
                 if (row.getString("constraint_expiry_at") != null)
                   constraint.put("expiryAt", row.getString("constraint_expiry_at"));
+                if (row.getString("constraint_created_at") != null)
+                  constraint.put("createdAt", row.getString("constraint_created_at"));
                 constraints.add(constraint);
               }
 
