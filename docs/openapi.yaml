@@ -26663,7 +26663,7 @@ components:
             type:
               type: string
               nullable: true
-              example: adex:Dataset
+              example: adex:DataBank
             organizationId:
               type: string
               format: uuid
@@ -26739,7 +26739,7 @@ components:
             item:
               id: 96c1c3d4-3856-491a-9340-405e35db80c1
               name: Rainfall Observations
-              type: adex:Dataset
+              type: adex:DataBank
               organizationId: 74e3b919-1d1b-44de-ace1-504f1887fdd3
               organization: Provider Org
               hierarchyNodeId: 5b7a1e2c-0d4f-4a7e-9a61-2b3c4d5e6f70
