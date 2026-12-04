@@ -67,7 +67,8 @@ public class DelegationGrantDAOImpl extends AbstractBaseDAO<DelegationGrant> imp
           dsc.scope,
           dsc.entity_id,
           dsc.entity_type,
-          dsc.expiry_at  AS constraint_expiry_at
+          dsc.expiry_at  AS constraint_expiry_at,
+          dsc.created_at AS constraint_created_at
         FROM delegation_grants dg
         JOIN delegation_scope_constraints dsc ON dg.delegation_id = dsc.delegation_id
         WHERE dg.delegator_id = $1::uuid
