@@ -26,7 +26,7 @@ pipeline {
             triggeredBy cause: 'UserIdCause'
           }
           expression {
-            return env.BRANCH_NAME == 'dev' || env.BRANCH_NAME.startsWith('PR-');
+            return env.BRANCH_NAME == 'dev' || env.BRANCH_NAME.startsWith('PR-') || env.BRANCH_NAME.startsWith('stable/');
           }
         }
       }
@@ -120,6 +120,24 @@ pipeline {
           }
         }
 
+        stage('Push Images') {
+          steps {
+            script {
+              def tagSuffix = ''
+              if (env.CONFIG_CHANGED == 'true') {
+                tagSuffix += '-C'
+              }
+              if (env.MIGRATION_CHANGED == 'true') {
+                tagSuffix += '-M'
+              }
+              env.IMAGE_TAG = "${env.BRANCH_NAME.replace('/', '-')}-${env.GIT_HASH}${tagSuffix}"
+              docker.withRegistry(registryUri, registryCredential) {
+                devImage.push(env.IMAGE_TAG)
+              }
+            }
+          }
+        }
+
         stage('Continuous Deployment') {
           when {
             expression {
@@ -129,36 +147,18 @@ pipeline {
 
           stages {
 
-            stage('Push Images') {
+            stage('EKS Helm deployment') {
               steps {
                 script {
-                  def tagSuffix = ''
-                  if (env.CONFIG_CHANGED == 'true') {
-                    tagSuffix += '-C'
-                  }
-                  if (env.MIGRATION_CHANGED == 'true') {
-                    tagSuffix += '-M'
-                  }
-                  env.IMAGE_TAG = "${env.BRANCH_NAME.replace('/', '-')}-${env.GIT_HASH}${tagSuffix}"
-                  docker.withRegistry(registryUri, registryCredential) {
-                    devImage.push(env.IMAGE_TAG)
-                  }
+                  sh "ssh ubuntu@dev-eks 'cd v2-deployments/iudx/iudx-installer/K8s-deployment/Charts/controlplane && helm upgrade iudx-control-plane . -n control-plane --atomic --timeout 5m --reuse-values --set image.repository=${devRegistry} --set image.tag=${env.IMAGE_TAG}'"
+                }
+              }
+              post{
+                failure{
+                  error "Failed to deploy image to EKS via Helm"
                 }
               }
             }
-
-                stage('EKS Helm deployment') {
-                  steps {
-                    script {
-                      sh "ssh ubuntu@dev-eks 'cd v2-deployments/iudx/iudx-installer/K8s-deployment/Charts/controlplane && helm upgrade iudx-control-plane . -n control-plane --atomic --timeout 5m --reuse-values --set image.repository=${devRegistry} --set image.tag=${env.IMAGE_TAG}'"
-                    }
-                  }
-                  post{
-                    failure{
-                      error "Failed to deploy image to EKS via Helm"
-                    }
-                  }
-                }
 
           }
         }
