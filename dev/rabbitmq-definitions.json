@@ -57,6 +57,28 @@
         "x-max-length": 10000,
         "x-queue-mode": "lazy"
       }
+    },
+    {
+      "name": "adaptor-metrics",
+      "vhost": "/prod",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-message-ttl": 86400000,
+        "x-max-length": 10000,
+        "x-queue-mode": "lazy"
+      }
+    },
+    {
+      "name": "adaptor-metrics",
+      "vhost": "/internal",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-message-ttl": 86400000,
+        "x-max-length": 10000,
+        "x-queue-mode": "lazy"
+      }
     }
   ],
   "bindings": [

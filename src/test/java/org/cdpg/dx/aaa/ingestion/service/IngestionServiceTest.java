@@ -34,13 +34,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @DisplayName("IngestionService Tests")
 class IngestionServiceTest {
 
+  private static final String METRICS_QUEUE = "adaptor-metrics";
+
   @Mock private DataBrokerService dataBrokerService;
 
   private IngestionServiceImpl ingestionService;
 
   @BeforeEach
   void setUp() {
-    ingestionService = new IngestionServiceImpl(dataBrokerService);
+    ingestionService = new IngestionServiceImpl(dataBrokerService, METRICS_QUEUE);
   }
 
   @Nested
@@ -64,6 +66,9 @@ class IngestionServiceTest {
       when(dataBrokerService.queueBinding(
               eq(assetId), eq("database"), eq(assetId), eq(Vhosts.IUDX_PROD)))
           .thenReturn(Future.succeededFuture());
+      when(dataBrokerService.queueBinding(
+              eq(assetId), eq(METRICS_QUEUE), eq(assetId + "/metrics"), eq(Vhosts.IUDX_PROD)))
+          .thenReturn(Future.succeededFuture());
 
       Future<RegisterExchangeModel> future = ingestionService.registerAdapter(assetId, userId);
 
@@ -83,6 +88,8 @@ class IngestionServiceTest {
                 .updatePermission(userId, assetId, PermissionOpType.ADD_WRITE, Vhosts.IUDX_PROD);
             verify(dataBrokerService)
                 .queueBinding(assetId, "database", assetId, Vhosts.IUDX_PROD);
+            verify(dataBrokerService)
+                .queueBinding(assetId, METRICS_QUEUE, assetId + "/metrics", Vhosts.IUDX_PROD);
           });
     }
 
@@ -241,6 +248,38 @@ class IngestionServiceTest {
           err -> {
             assertThat(err).isInstanceOf(RuntimeException.class);
             assertThat(err.getMessage()).isEqualTo("Queue binding failed");
+          });
+    }
+
+    @Test
+    @DisplayName("should fail when adaptor metrics queue binding fails")
+    void registerAdapter_metricsBindingFailure(VertxTestContext ctx) {
+      String assetId = UUID.randomUUID().toString();
+      String userId = UUID.randomUUID().toString();
+
+      RegisterExchangeModel exchangeModel =
+          new RegisterExchangeModel(userId, "api-key-123", assetId, "localhost", 5672, "/");
+
+      when(dataBrokerService.registerExchange(eq(userId), eq(assetId), eq(Vhosts.IUDX_PROD)))
+          .thenReturn(Future.succeededFuture(exchangeModel));
+      when(dataBrokerService.updatePermission(
+              eq(userId), eq(assetId), eq(PermissionOpType.ADD_WRITE), eq(Vhosts.IUDX_PROD)))
+          .thenReturn(Future.succeededFuture());
+      when(dataBrokerService.queueBinding(
+              eq(assetId), eq("database"), eq(assetId), eq(Vhosts.IUDX_PROD)))
+          .thenReturn(Future.succeededFuture());
+      when(dataBrokerService.queueBinding(
+              eq(assetId), eq(METRICS_QUEUE), eq(assetId + "/metrics"), eq(Vhosts.IUDX_PROD)))
+          .thenReturn(Future.failedFuture(new RuntimeException("Metrics binding failed")));
+
+      Future<RegisterExchangeModel> future = ingestionService.registerAdapter(assetId, userId);
+
+      assertFutureFailure(
+          future,
+          ctx,
+          err -> {
+            assertThat(err).isInstanceOf(RuntimeException.class);
+            assertThat(err.getMessage()).isEqualTo("Metrics binding failed");
           });
     }
   }

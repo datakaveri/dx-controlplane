@@ -19990,7 +19990,14 @@ components:
             properties:
               data:
                 type: object
-                description: Resource server response payload
+                description: |
+                  Resource server response payload.
+
+                  For `NGSI-LD` and `GATEWAY` it contains the broker credentials plus where the
+                  adaptor must publish its metrics logs:
+                  - `metricsExchange` (GATEWAY only): exchange in the internal vhost, named after the dataset id.
+                    NGSI-LD adaptors publish metrics on their existing data exchange (`id`).
+                  - `metricsRoutingKey`: routing key for metrics messages, `<datasetId>/metrics`.
                 additionalProperties: true
       example:
         itemId: 8bc9543d-7474-4f18-87ba-6bab02ab47e3
@@ -20006,6 +20013,17 @@ components:
               URL: databroker.iudx.io
               port: 24567
               vHost: IUDX-V2
+              metricsRoutingKey: 8bc9543d-7474-4f18-87ba-6bab02ab47e3/metrics
+          GATEWAY:
+            data:
+              username: 2f945b8d-0cc8-4c5d-9a3e-53fa88e6e9b2
+              apiKey: Use the apiKey returned on registration, if lost please use /resetPassword API
+              id: 8bc9543d-7474-4f18-87ba-6bab02ab47e3
+              URL: databroker.iudx.io
+              port: 24567
+              vHost: IUDX-V2-INTERNAL
+              metricsExchange: 8bc9543d-7474-4f18-87ba-6bab02ab47e3
+              metricsRoutingKey: 8bc9543d-7474-4f18-87ba-6bab02ab47e3/metrics
           FILE:
             data:
               status: created
