@@ -29,7 +29,7 @@ reason the marker exists. Those live in the `org.cdpg.dx:dx-common` dependency.
 | **Config schema version** | `1.0` (top-level `version`)                                                     |
 | **Maintainer / point of contact** | Ananjay Kumar, Kranthi Guribilli                                                |
 | **Produced from** | [`CONFIG-DOC-TEMPLATE.md`](./CONFIG-DOC-TEMPLATE.md)                            |
-| **Last updated** | 2026-08-03                                                                      |
+| **Last updated** | 2026-12-07                                                                      |
 
 Dependency note: `org.cdpg.dx:dx-common:1.0.0-SNAPSHOT` supplies `BaseDeployer`,
 `PostgresVerticle`, `ElasticsearchVerticle`, `BaseDataBrokerVerticle`, `AbstractApiServerVerticle`,
@@ -720,8 +720,8 @@ and the pool. None are read in this repo.
 
 ### `databrokerOptions` — RabbitMQ connection block
 
-All fields consumed by `BaseDataBrokerVerticle` *(dx-common)*, except `publishExchange`
-(read in this repo). None of the connection fields are read in this repo.
+All fields consumed by `BaseDataBrokerVerticle` *(dx-common)*, except `publishExchange` and
+`adaptorMetricsQueue` (read in this repo). None of the connection fields are read in this repo.
 
 #### `databrokerOptions.dataBrokerIP`
 
@@ -768,8 +768,8 @@ All fields consumed by `BaseDataBrokerVerticle` *(dx-common)*, except `publishEx
 
 | Vhost | What the service does | Permission needed |
 |---|---|---|
-| `prodVhost` | Declares and deletes per-asset exchanges, binds them to the `database` queue, deletes per-subscription queues (16 `Vhosts.IUDX_PROD` call sites, all via the management API) | configure + write + read, on **unpredictable names** |
-| `internalVhost` | Consumes `auditingQueue`, `leaderboardQueue`, `emailQueue` via `basicConsumer` (`AuditMessageConsumer`, `LeaderboardConsumer`, `EmailMessageConsumer`); publishes via `publishMessageInternal`; deletes connector queues | read + write, plus configure for the deletes |
+| `prodVhost` | Declares and deletes per-asset exchanges, binds them to the `database` and `adaptor-metrics` queues, deletes per-subscription queues (16 `Vhosts.IUDX_PROD` call sites, all via the management API) | configure + write + read, on **unpredictable names** |
+| `internalVhost` | Consumes `auditingQueue`, `leaderboardQueue`, `emailQueue` via `basicConsumer` (`AuditMessageConsumer`, `LeaderboardConsumer`, `EmailMessageConsumer`); publishes via `publishMessageInternal`; creates/deletes connector queues and per-connector metrics exchanges (bound to `adaptor-metrics`) | read + write, plus configure for the deletes |
 | `externalVhost` | **Never referenced in this repo.** `BaseDataBrokerVerticle` *(dx-common)* still reads the key and builds a client at startup, so the vhost must exist and be connectable | connect only |
 
 ##### RabbitMQ topology to provision
@@ -803,6 +803,13 @@ the shared queues.
 | `email-notification`       | classic | durable | internal | `Email` (`##`)                                      | `EmailMessageConsumer`                                                                 |
 | `leaderboard`              | classic | durable | internal | `auditing` (`##`)                                   | `LeaderboardConsumer`                                                                  |
 | `database`                 | classic | durable | prod | per-asset exchanges, bound at runtime (`<assetId>`) | the NGSI-LD / database ingestion side, not this service                                |
+| `adaptor-metrics`          | classic | durable | prod | NGSI-LD per-asset exchanges, bound at runtime (`<assetId>/metrics`) | the metrics consumer, not this service                                  |
+| `adaptor-metrics`          | classic | durable | internal | GATEWAY per-connector metrics exchanges, bound at runtime (`<assetId>/metrics`) | the metrics consumer, not this service                      |
+
+The `adaptor-metrics` queue must exist in **both** vhosts (name set by
+`databrokerOptions.adaptorMetricsQueue`). RabbitMQ cannot bind across vhosts, and each adaptor
+publishes metrics on the single vhost it already uses, so the metrics consumer reads one queue per
+vhost.
 
 
 ```bash
@@ -868,8 +875,34 @@ on `prodVhost`** and all through the management API:
    key. `DATABASE_QUEUE` is the literal `"database"`, and the queue is **not** created by this
    service — it must already exist on `prodVhost`.
 
+5. **Binds the same exchange to the pre-existing adaptor metrics queue** —
+   `queueBinding(assetId, adaptorMetricsQueue, "<assetId>/metrics", IUDX_PROD)`. No extra
+   permission is granted: the write permission from step 3 already covers publishing metrics on this
+   exchange. The `database` binding (key `<assetId>`) does not match `<assetId>/metrics`, so metrics
+   never reach the `database` queue.
+
 Deletion (`deleteAdapter`) reverses steps 2 and 3: `deleteExchange` then
-`updatePermission(..., DELETE_WRITE, IUDX_PROD)`. It does **not** remove the user.
+`updatePermission(..., DELETE_WRITE, IUDX_PROD)`. Deleting the exchange also removes both bindings.
+It does **not** remove the user.
+
+##### Connector registration — what happens on `internalVhost` for a GATEWAY item
+
+`connectorService.createConnector(userId, assetId)` works entirely on `internalVhost`:
+
+1. Creates the user if absent and a queue named after the `assetId` — `registerQueue`.
+2. Binds that queue to `publishExchange` (`rpc-adapter-requests`) with routing key `<assetId>`.
+3. Grants the user `read` on `<assetId>` and `write` on `amq.default` (RPC replies).
+4. Creates a metrics exchange, also named `<assetId>` — `registerExchange(userId, assetId, IUDX_INTERNAL)`.
+   Exchange and queue names are separate namespaces in RabbitMQ, so this does not clash with the
+   queue from step 1.
+5. Binds the metrics exchange to `adaptorMetricsQueue` with routing key `<assetId>/metrics`.
+6. Grants the user `write` on `<assetId>` so it can publish metrics. Because RabbitMQ permission
+   regexes do not distinguish queues from exchanges, this also covers the user's own RPC queue; the
+   only extra capability is binding that queue to its own exchange — no other user's resources are
+   reachable.
+
+The user never receives any permission on `prodVhost`. Deletion (`deleteConnector`) removes the
+queue and its `read` grant, then the metrics exchange (and its binding) and its `write` grant.
 
 #### `databrokerOptions.portSsl`
 
@@ -905,6 +938,22 @@ Deletion (`deleteAdapter`) reverses steps 2 and 3: `deleteExchange` then
   `aaa/apiserver/ControllerFactory`.
 - **Example value:** `"rpc-adapter-requests"`
 - **Default if omitted:** `null` → publish fails.
+
+#### `databrokerOptions.adaptorMetricsQueue`
+
+- **Type / format:** string; queue name
+- **Required:** no
+- **Purpose:** Queue that receives adaptor metrics logs. Each NGSI-LD asset exchange (`prodVhost`)
+  and each GATEWAY metrics exchange (`internalVhost`) is bound to it at onboarding with routing key
+  `<assetId>/metrics`. Read in this repo at `aaa/apiserver/ControllerFactory`; naming rules live in
+  `aaa/ingestion/util/AdaptorMetrics`.
+- **Example value:** `"adaptor-metrics"`
+- **Default if omitted:** `"adaptor-metrics"`.
+- **Failure mode:** if the queue does not exist in **both** `prodVhost` and `internalVhost`, the
+  binding step fails and NGSI-LD / GATEWAY onboarding fails with it.
+- **Notes / gotchas:** The control plane never creates or consumes this queue — provision it in
+  both vhosts before deploying (see *RabbitMQ topology to provision*). Items onboarded before this
+  key existed have no metrics bindings and need a one-off backfill.
 
 ---
 

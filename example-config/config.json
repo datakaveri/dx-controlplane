@@ -61,6 +61,7 @@
     "portSsl": true,
     "prodVhost": "<TENANTPREFIX>",
     "publishExchange": "rpc-adapter-requests",
+    "adaptorMetricsQueue": "adaptor-metrics",
     "requestedChannelMax": 5,
     "requestedHeartbeat": 60
   },
