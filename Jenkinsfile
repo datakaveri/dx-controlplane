@@ -18,6 +18,7 @@ pipeline {
       when {
         allOf {
           anyOf {
+            changeRequest()
             changeset "docker/**"
             changeset "docs/**"
             changeset "pom.xml"
