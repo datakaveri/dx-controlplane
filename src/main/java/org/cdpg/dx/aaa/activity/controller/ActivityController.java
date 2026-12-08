@@ -21,7 +21,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cdpg.dx.apiserver.ApiController;
 import org.cdpg.dx.aaa.activity.service.UserActivityAuditLogService;
-import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
+import org.cdpg.dx.aaa.organization.dao.OrganizationUserDepartmentDAO;
 import org.cdpg.dx.aaa.organization.handler.DeptAdminAccessHandler;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
 import org.cdpg.dx.auditing.v2.util.Util;
@@ -44,17 +44,17 @@ public class ActivityController implements ApiController {
   private final UserActivityAuditLogService userActivityAuditLogService;
   private final URNGenerator urnGenerator;
   private final DeptAdminAccessHandler deptAdminAccess;
-  private final OrganizationUserDAO organizationUserDAO;
+  private final OrganizationUserDepartmentDAO userDepartmentDAO;
 
   public ActivityController(
       UserActivityAuditLogService userActivityAuditLogService,
       URNGenerator urnGenerator,
       DeptAdminAccessHandler deptAdminAccess,
-      OrganizationUserDAO organizationUserDAO) {
+      OrganizationUserDepartmentDAO userDepartmentDAO) {
     this.userActivityAuditLogService = userActivityAuditLogService;
     this.urnGenerator = urnGenerator;
     this.deptAdminAccess = deptAdminAccess;
-    this.organizationUserDAO = organizationUserDAO;
+    this.userDepartmentDAO = userDepartmentDAO;
   }
 
   @Override
@@ -181,17 +181,13 @@ public class ActivityController implements ApiController {
         .onFailure(context::fail);
   }
 
-  /** Members whose department is one of {@code nodeIds}; never empty (see NO_DEPARTMENT). */
+  /** Members of any of {@code nodeIds}; never empty (see NO_DEPARTMENT). */
   private Future<List<String>> departmentUserIds(UUID orgId, List<String> nodeIds) {
-    return organizationUserDAO
-        .getAllWithFilters(
-            Map.of(
-                org.cdpg.dx.aaa.organization.config.Constants.ORGANIZATION_ID, orgId.toString(),
-                org.cdpg.dx.aaa.organization.config.Constants.HIERARCHY_NODE_ID, nodeIds))
+    return userDepartmentDAO
+        .getUserIdsInNodes(orgId, nodeIds)
         .map(
             users -> {
-              List<String> ids =
-                  users.stream().map(user -> user.userId().toString()).distinct().toList();
+              List<String> ids = users.stream().map(UUID::toString).toList();
               return ids.isEmpty() ? List.of(DeptAdminScope.NO_DEPARTMENT) : ids;
             });
   }

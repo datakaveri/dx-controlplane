@@ -42,7 +42,11 @@ public class OrganizationDAOFactory {
         return new OrganizationHierarchyDefinitionRequestDAOImpl(postgresService);
     }
 
-    public DeptAdminRequestDAO deptAdminRequestDAO() {
-        return new DeptAdminRequestDAOImpl(postgresService);
+    public DepartmentMembershipRequestDAO membershipRequestDAO() {
+        return new DepartmentMembershipRequestDAOImpl(postgresService);
+    }
+
+    public OrganizationUserDepartmentDAO organizationUserDepartmentDAO() {
+        return new OrganizationUserDepartmentDAOImpl(postgresService);
     }
 }

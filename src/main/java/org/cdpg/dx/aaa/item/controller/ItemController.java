@@ -57,10 +57,13 @@ import org.cdpg.dx.aaa.item.service.ItemService;
 import org.cdpg.dx.aaa.item.service.ScriptGenerationService;
 import org.cdpg.dx.aaa.item.util.*;
 import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
+import org.cdpg.dx.aaa.organization.dao.OrganizationUserDepartmentDAO;
 import org.cdpg.dx.aaa.organization.handler.DeptAdminAccessHandler;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
 import org.cdpg.dx.aaa.organization.models.OrganizationUser;
+import org.cdpg.dx.aaa.organization.models.OrganizationUserDepartment;
 import org.cdpg.dx.aaa.organization.models.Role;
+import org.cdpg.dx.aaa.organization.service.DeptAdminScopeResolver;
 import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
 import org.cdpg.dx.acl.accessRequest.dao.AccessRequestDao;
 import org.cdpg.dx.acl.policy.dao.PolicyDao;
@@ -110,7 +113,9 @@ public class ItemController implements ApiController {
   private final EmailComposer emailComposer;
   private final PolicyService policyService;
   private final OrganizationUserDAO organizationUserDAO;
+  private final OrganizationUserDepartmentDAO userDepartmentDAO;
   private final OrganizationHierarchyService organizationHierarchyService;
+  private final DeptAdminScopeResolver deptAdminScopeResolver;
   private final DeptAdminAccessHandler deptAdminAccess;
   private final AssetDeletionCleanupService assetDeletionCleanupService;
 
@@ -132,6 +137,7 @@ public class ItemController implements ApiController {
       AccessRequestDao accessRequestDao,
       String apdURL,
       OrganizationUserDAO organizationUserDAO,
+      OrganizationUserDepartmentDAO userDepartmentDAO,
       OrganizationHierarchyService organizationHierarchyService,
       AssetDeletionCleanupService assetDeletionCleanupService) {
     this.auditingHandler = auditingHandler;
@@ -157,9 +163,13 @@ public class ItemController implements ApiController {
         new PolicyServiceImpl(itemService, keycloakUserService, policyDao, accessRuleDao,
             accessRequestDao, apdURL);
     this.organizationUserDAO = organizationUserDAO;
+    this.userDepartmentDAO = userDepartmentDAO;
     this.organizationHierarchyService = organizationHierarchyService;
+    this.deptAdminScopeResolver =
+        new DeptAdminScopeResolver(
+            organizationUserDAO, userDepartmentDAO, organizationHierarchyService);
     this.deptAdminAccess =
-        new DeptAdminAccessHandler(organizationUserDAO, organizationHierarchyService);
+        new DeptAdminAccessHandler(deptAdminScopeResolver, organizationHierarchyService);
     this.assetDeletionCleanupService = assetDeletionCleanupService;
   }
 
@@ -232,23 +242,8 @@ public class ItemController implements ApiController {
       return Future.succeededFuture(null);
     }
 
-    UUID orgId = UUID.fromString(orgIdStr);
-    UUID userId = UUID.fromString(userIdStr);
-
-    return organizationUserDAO
-        .getByOrganizationIdAndUserId(orgId, userId)
-        .compose(
-            (OrganizationUser orgUser) -> {
-              if (orgUser == null
-                  || orgUser.role() != Role.DEPT_ADMIN
-                  || orgUser.adminOfNodeId() == null) {
-                return Future.succeededFuture(null);
-              }
-
-              return organizationHierarchyService
-                  .getDescendantNodeIds(orgId, orgUser.adminOfNodeId())
-                  .map(ids -> ids.stream().map(UUID::toString).collect(Collectors.toList()));
-            })
+    return deptAdminScopeResolver
+        .resolveNodeIdStrings(UUID.fromString(orgIdStr), UUID.fromString(userIdStr))
         .recover(err -> Future.succeededFuture(null));
   }
 
@@ -696,11 +691,19 @@ public class ItemController implements ApiController {
   }
 
   /**
-   * On item creation, default the item's owning department to the creating
-   * provider's own membership department (if their organization has
-   * departments enabled) -- same auto-attribution already done for
-   * organizationId. Does nothing on update, or when the creator isn't
-   * assigned to a department, or already supplied hierarchyNodeId themself.
+   * On item creation, decides the item's owning department ({@code hierarchyNodeId}) -- same
+   * auto-attribution already done for organizationId. A provider may belong to several
+   * departments, or none:
+   *
+   * <ul>
+   *   <li>given -- it must be one of the creator's departments or lie in a subtree they
+   *       administer; the org_admin may pick any department of the organisation;
+   *   <li>not given -- the creator's only department when they belong to exactly one; none
+   *       (an org-level item) when they belong to none or are the org_admin; refused when they
+   *       belong to several, as the department is ambiguous.
+   * </ul>
+   *
+   * Does nothing on update or outside an organisation.
    */
   private Future<JsonObject> attachHierarchyNodeIdOnCreate(
       String method, UUID userId, JsonObject doc) {
@@ -708,21 +711,86 @@ public class ItemController implements ApiController {
       return Future.succeededFuture(doc);
     }
 
-    String orgId = doc.getString(ORGANIZATION_ID);
-    if (orgId == null || orgId.isBlank() || doc.getString("hierarchyNodeId") != null) {
+    String orgIdStr = doc.getString(ORGANIZATION_ID);
+    if (orgIdStr == null || orgIdStr.isBlank()) {
       return Future.succeededFuture(doc);
+    }
+    UUID orgId = UUID.fromString(orgIdStr);
+
+    UUID requested;
+    try {
+      String raw = doc.getString("hierarchyNodeId");
+      requested = raw == null || raw.isBlank() ? null : UUID.fromString(raw.trim());
+    } catch (IllegalArgumentException | ClassCastException e) {
+      return Future.failedFuture(new DxBadRequestException("hierarchyNodeId must be a UUID"));
     }
 
     return organizationUserDAO
-        .getByOrganizationIdAndUserId(UUID.fromString(orgId), userId)
-        .map(
+        .getByOrganizationIdAndUserId(orgId, userId)
+        .compose(
             orgUser -> {
-              if (orgUser != null && orgUser.hierarchyNodeId() != null) {
-                doc.put("hierarchyNodeId", orgUser.hierarchyNodeId().toString());
+              if (orgUser == null) {
+                return Future.succeededFuture(doc);
               }
-              return doc;
-            })
-        .recover(err -> Future.succeededFuture(doc));
+              if (orgUser.role() == Role.ADMIN) {
+                return requested == null
+                    ? Future.succeededFuture(doc)
+                    : requireDepartmentOfOrg(orgId, requested).map(doc);
+              }
+              return Future.all(
+                      userDepartmentDAO.getByUser(orgId, userId),
+                      deptAdminScopeResolver.resolve(orgId, userId))
+                  .compose(
+                      all -> {
+                        List<OrganizationUserDepartment> memberships = all.resultAt(0);
+                        DeptAdminScope scope = all.resultAt(1);
+                        try {
+                          UUID nodeId = itemDepartment(requested, memberships, scope);
+                          if (nodeId != null) {
+                            doc.put("hierarchyNodeId", nodeId.toString());
+                          }
+                          return Future.succeededFuture(doc);
+                        } catch (RuntimeException e) {
+                          return Future.failedFuture(e);
+                        }
+                      });
+            });
+  }
+
+  /**
+   * The department a non-admin creator's new item belongs to (see {@link
+   * #attachHierarchyNodeIdOnCreate}); null for an org-level item.
+   */
+  static UUID itemDepartment(
+      UUID requested, List<OrganizationUserDepartment> memberships, DeptAdminScope scope) {
+    if (requested != null) {
+      boolean ownDepartment = memberships.stream().anyMatch(m -> m.nodeId().equals(requested));
+      if (ownDepartment || (scope != null && scope.covers(requested))) {
+        return requested;
+      }
+      throw new DxForbiddenException(
+          "hierarchyNodeId must be one of your departments or one you administer");
+    }
+    List<UUID> departments =
+        memberships.stream().map(OrganizationUserDepartment::nodeId).distinct().toList();
+    if (departments.size() > 1) {
+      throw new DxBadRequestException(
+          "You belong to several departments; pass hierarchyNodeId to choose the item's"
+              + " department");
+    }
+    return departments.isEmpty() ? null : departments.getFirst();
+  }
+
+  private Future<Void> requireDepartmentOfOrg(UUID orgId, UUID nodeId) {
+    return organizationHierarchyService
+        .getNode(orgId, nodeId)
+        .compose(
+            node ->
+                node == null
+                    ? Future.failedFuture(
+                        new DxBadRequestException(
+                            "hierarchyNodeId is not a department of your organisation"))
+                    : Future.succeededFuture());
   }
 
   private JsonObject injectKeycloakInfoIfApplicable(

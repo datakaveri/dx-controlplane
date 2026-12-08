@@ -9,6 +9,7 @@ import org.cdpg.dx.aaa.item.service.ItemServiceImpl;
 import org.cdpg.dx.aaa.organization.controller.OrganizationController;
 import org.cdpg.dx.aaa.organization.dao.OrganizationDAO;
 import org.cdpg.dx.aaa.organization.dao.impl.OrganizationDAOImpl;
+import org.cdpg.dx.aaa.organization.service.DeptAdminScopeResolver;
 import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationHierarchyServiceImpl;
 import org.cdpg.dx.aaa.provider.controller.ProviderController;
@@ -91,11 +92,16 @@ public class OrganizationControllerFactory {
         new OrganizationHierarchyDefinitionHandler(
             organizationService, urnGenerator, emailComposer);
 
-    DeptAdminHandler deptAdminHandler = new DeptAdminHandler(organizationService, urnGenerator);
-
     DeptAdminAccessHandler deptAdminAccess =
         new DeptAdminAccessHandler(
-            organizationDAOFactory.organizationUserDAO(), organizationHierarchyService);
+            new DeptAdminScopeResolver(
+                organizationDAOFactory.organizationUserDAO(),
+                organizationDAOFactory.organizationUserDepartmentDAO(),
+                organizationHierarchyService),
+            organizationHierarchyService);
+
+    DeptAdminHandler deptAdminHandler =
+        new DeptAdminHandler(organizationService, userService, urnGenerator, deptAdminAccess);
 
     OrganizationUserHandler userHandler =
         new OrganizationUserHandler(
