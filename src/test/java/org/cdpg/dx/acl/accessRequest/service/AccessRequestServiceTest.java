@@ -27,6 +27,8 @@ import org.cdpg.dx.acl.accessRequest.dao.model.AccessRequestSummary;
 import org.cdpg.dx.acl.accessRequest.dao.model.Status;
 import org.cdpg.dx.acl.accessRequest.service.impl.AccessRequestServiceImpl;
 import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
+import org.cdpg.dx.aaa.organization.dao.OrganizationUserDepartmentDAO;
+import org.cdpg.dx.aaa.organization.service.DeptAdminScopeResolver;
 import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
 import org.cdpg.dx.acl.policy.dao.PolicyDao;
 import org.cdpg.dx.acl.policy.service.model.CreatePolicyRequest;
@@ -59,6 +61,7 @@ class AccessRequestServiceTest {
   @Mock private KeycloakUserService keycloakUserService;
   @Mock private OrganizationUserDAO organizationUserDAO;
   @Mock private OrganizationHierarchyService organizationHierarchyService;
+  @Mock private OrganizationUserDepartmentDAO userDepartmentDAO;
 
   private AccessRequestServiceImpl accessRequestService;
 
@@ -76,7 +79,8 @@ class AccessRequestServiceTest {
     accessRequestService =
         new AccessRequestServiceImpl(
             keycloakUserService, itemService, accessRequestDao, policyDao, accessRuleDao,
-            organizationUserDAO, organizationHierarchyService);
+            new DeptAdminScopeResolver(
+                organizationUserDAO, userDepartmentDAO, organizationHierarchyService));
   }
 
   private DxUser createConsumerUser(UUID sub) {

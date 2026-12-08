@@ -4,6 +4,7 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.RoutingContext;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.logging.log4j.LogManager;
@@ -17,8 +18,10 @@ import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
 import org.cdpg.dx.common.URNGenerator;
 import org.cdpg.dx.common.exception.DxBadRequestException;
 import org.cdpg.dx.common.exception.DxForbiddenException;
+import org.cdpg.dx.common.model.DxUser;
 import org.cdpg.dx.common.response.ResponseBuilder;
 import org.cdpg.dx.common.util.CpRoutingContextHelper;
+import org.cdpg.dx.common.util.RoutingContextHelper;
 
 public class OrganizationHierarchyHandler {
 
@@ -33,13 +36,43 @@ public class OrganizationHierarchyHandler {
     this.urnGenerator = urnGenerator;
   }
 
-  public void getHierarchyNodes(RoutingContext ctx) {
-
+  /**
+   * The {@code organization_id} path parameter, if it is the caller's own organisation; otherwise
+   * fails the request (400 if not a UUID, 403 if another organisation) and returns null. Guards
+   * the org_admin department reads so one organisation cannot read another's tree.
+   */
+  static UUID ownOrganizationId(RoutingContext ctx) {
     UUID organizationId;
     try {
       organizationId = UUID.fromString(ctx.pathParam("organization_id"));
-    } catch (IllegalArgumentException e) {
+    } catch (IllegalArgumentException | NullPointerException e) {
       ctx.fail(new DxBadRequestException("Invalid organization ID"));
+      return null;
+    }
+
+    DxUser dxUser = RoutingContextHelper.fromPrincipal(ctx);
+    if (!organizationId.toString().equals(dxUser.organisationId())) {
+      ctx.fail(
+          new DxForbiddenException("The org id of the user and the path parameter are not same"));
+      return null;
+    }
+    return organizationId;
+  }
+
+  /** The {@code department_id} path parameter, or null after failing the request with 400. */
+  private static UUID departmentId(RoutingContext ctx) {
+    try {
+      return UUID.fromString(ctx.pathParam("department_id"));
+    } catch (IllegalArgumentException | NullPointerException e) {
+      ctx.fail(new DxBadRequestException("Invalid organization ID or department ID"));
+      return null;
+    }
+  }
+
+  public void getHierarchyNodes(RoutingContext ctx) {
+
+    UUID organizationId = ownOrganizationId(ctx);
+    if (organizationId == null) {
       return;
     }
 
@@ -84,21 +117,16 @@ public class OrganizationHierarchyHandler {
       return;
     }
 
-    UUID adminOfNodeId = deptAdminScope.adminOfNodeId();
+    // Every department the caller administers, with everything below them.
+    Set<UUID> inScope = Set.copyOf(deptAdminScope.nodeIds());
 
     organizationService
-        .getHierarchyNode(organizationId, adminOfNodeId)
-        .compose(
-            root ->
-                organizationService
-                    .getHierarchyNodeDescendants(organizationId, adminOfNodeId)
-                    .map(
-                        descendants -> {
-                          List<OrganizationHierarchyNode> nodes = new ArrayList<>();
-                          nodes.add(root);
-                          nodes.addAll(descendants);
-                          return nodes;
-                        }))
+        .getHierarchyNodesByOrganizationIds(List.of(organizationId))
+        .map(
+            nodesByOrg ->
+                nodesByOrg.getOrDefault(organizationId, List.of()).stream()
+                    .filter(node -> inScope.contains(node.id()))
+                    .toList())
         .onSuccess(
             nodes -> {
               List<JsonObject> result =
@@ -119,14 +147,12 @@ public class OrganizationHierarchyHandler {
 
   public void getHierarchyNode(RoutingContext ctx) {
 
-    UUID organizationId;
-    UUID nodeId;
-
-    try {
-      organizationId = UUID.fromString(ctx.pathParam("organization_id"));
-      nodeId = UUID.fromString(ctx.pathParam("department_id"));
-    } catch (IllegalArgumentException e) {
-      ctx.fail(new DxBadRequestException("Invalid organization ID or department ID"));
+    UUID organizationId = ownOrganizationId(ctx);
+    if (organizationId == null) {
+      return;
+    }
+    UUID nodeId = departmentId(ctx);
+    if (nodeId == null) {
       return;
     }
 
@@ -147,14 +173,12 @@ public class OrganizationHierarchyHandler {
 
   public void getHierarchyNodeChildren(RoutingContext ctx) {
 
-    UUID organizationId;
-    UUID nodeId;
-
-    try {
-      organizationId = UUID.fromString(ctx.pathParam("organization_id"));
-      nodeId = UUID.fromString(ctx.pathParam("department_id"));
-    } catch (IllegalArgumentException e) {
-      ctx.fail(new DxBadRequestException("Invalid organization ID or department ID"));
+    UUID organizationId = ownOrganizationId(ctx);
+    if (organizationId == null) {
+      return;
+    }
+    UUID nodeId = departmentId(ctx);
+    if (nodeId == null) {
       return;
     }
 
@@ -180,14 +204,12 @@ public class OrganizationHierarchyHandler {
 
   public void getHierarchyNodeDescendants(RoutingContext ctx) {
 
-    UUID organizationId;
-    UUID nodeId;
-
-    try {
-      organizationId = UUID.fromString(ctx.pathParam("organization_id"));
-      nodeId = UUID.fromString(ctx.pathParam("department_id"));
-    } catch (IllegalArgumentException e) {
-      ctx.fail(new DxBadRequestException("Invalid organization ID or department ID"));
+    UUID organizationId = ownOrganizationId(ctx);
+    if (organizationId == null) {
+      return;
+    }
+    UUID nodeId = departmentId(ctx);
+    if (nodeId == null) {
       return;
     }
 
