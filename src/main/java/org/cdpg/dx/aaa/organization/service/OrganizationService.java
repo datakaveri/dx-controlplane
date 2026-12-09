@@ -3,6 +3,7 @@ package org.cdpg.dx.aaa.organization.service;
 
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -162,15 +163,35 @@ public interface OrganizationService {
   Future<OrganizationHierarchyDefinitionRequest> updateHierarchyDefinitionRequestStatus(
       UUID requestId, Status status, String remarks);
 
-  Future<OrganizationUser> assignDeptAdmin(
+  Future<OrganizationUserDepartment> assignDeptAdmin(
       UUID organizationId, UUID assignerUserId, UUID targetUserId, UUID departmentNodeId);
 
-  Future<DeptAdminRequest> requestDeptAdmin(UUID organizationId, UUID requesterUserId);
+  Future<DepartmentMembershipRequest> createMembershipRequest(
+      UUID organizationId,
+      UUID requesterUserId,
+      UUID departmentNodeId,
+      Role role,
+      JsonObject additionalInfo);
 
-  Future<DeptAdminRequest> getDeptAdminRequestById(UUID requestId);
+  Future<DepartmentMembershipRequest> getMembershipRequestById(UUID requestId);
 
-  Future<OrganizationUser> updateDeptAdminRequestStatus(
+  Future<PaginatedResult<DepartmentMembershipRequest>> getMembershipRequests(PaginatedRequest request);
+
+  Future<List<DepartmentMembershipRequest>> getUserMembershipRequests(UUID userId);
+
+  Future<DepartmentMembershipRequest> updateMembershipRequestStatus(
       UUID organizationId, UUID requestId, UUID approverUserId, Status status, String remarks);
+
+  Future<List<OrganizationUserDepartment>> getUserDepartments(UUID organizationId, UUID userId);
+
+  Future<List<OrganizationUserDepartment>> getDepartmentsOfUsers(
+      UUID organizationId, Collection<UUID> userIds);
+
+  Future<List<UUID>> getUserIdsInDepartments(UUID organizationId, Collection<String> nodeIds);
+
+  Future<Void> removeFromDepartment(UUID organizationId, UUID userId, UUID departmentNodeId);
+
+  Future<Void> revokeDeptAdmin(UUID organizationId, UUID userId, Collection<UUID> nodeIds);
 
   Future<Boolean> isAuthorizedOverNode(UUID organizationId, UUID userId, UUID targetNodeId);
 }

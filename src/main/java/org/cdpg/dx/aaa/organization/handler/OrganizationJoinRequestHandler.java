@@ -85,9 +85,8 @@ public class OrganizationJoinRequestHandler {
         // Public request body uses "departmentId" (department vocabulary);
         // translate it to the internal requested_node_id column key that
         // OrganizationJoinRequest.fromJson expects. Omitted/null means the
-        // user did not pick a department (only valid for a flat organization
-        // -- OrganizationMembershipServiceImpl rejects it for a hierarchical
-        // one).
+        // user joins without a department -- an org-level member, approved by
+        // the org_admin. Required only when asking for dept_admin.
         String departmentId = orgRequestJson.getString("departmentId");
         if (departmentId != null && !departmentId.isBlank()) {
           orgRequestJson.put(REQUESTED_NODE_ID, departmentId);
@@ -122,36 +121,11 @@ public class OrganizationJoinRequestHandler {
         return organizationService
           .getAllOrganizationJoinRequests()
           .compose(joinRequests -> {
-
-            for (OrganizationJoinRequest request : joinRequests) {
-
-              // Same user + same org + active request
-              if (
-                request.organizationId().equals(orgId)
-                  && request.userId().equals(userId)
-                  && !request.status().equals(Status.WITHDRAWN.getStatus())
-              ) {
-                return Future.failedFuture(
-                  new DxConflictException(
-                    "User already has a pending/granted join request for this organization"
-                  )
-                );
-              }
-
-              // Same official email already in use
-              if (
-                request.officialEmail().equals(officialEmailStr)
-                  && !Set.of(
-                  Status.REJECTED.getStatus(),
-                  Status.WITHDRAWN.getStatus()
-                ).contains(request.status())
-              ) {
-                return Future.failedFuture(
-                  new DxConflictException("This email has been used already!")
-                );
-              }
+            Optional<DxConflictException> conflict =
+              findConflict(joinRequests, orgId, userId, officialEmailStr);
+            if (conflict.isPresent()) {
+              return Future.failedFuture(conflict.get());
             }
-
             return organizationService.joinOrganizationRequest(organizationJoinRequest);
           });
       })
@@ -166,6 +140,34 @@ public class OrganizationJoinRequestHandler {
         emailComposer.sendEmailForJoiningOrg(createdRequest, user);
       })
       .onFailure(ctx::fail);
+  }
+
+  /** Statuses of an earlier request that still block a new one (rejected/withdrawn do not). */
+  private static final Set<String> ACTIVE_STATUSES =
+    Set.of(Status.PENDING.getStatus(), Status.GRANTED.getStatus());
+
+  /**
+   * Why a new join request must be refused, if it must: the user already has an active
+   * (pending/granted) request for this organisation, or the official email is used by another
+   * active request. A rejected or withdrawn request never blocks, so the user can ask again.
+   */
+  static Optional<DxConflictException> findConflict(
+    List<OrganizationJoinRequest> existing, UUID orgId, UUID userId, String officialEmail) {
+
+    for (OrganizationJoinRequest request : existing) {
+      if (!ACTIVE_STATUSES.contains(request.status())) {
+        continue;
+      }
+      if (request.organizationId().equals(orgId) && request.userId().equals(userId)) {
+        return Optional.of(new DxConflictException(
+          "User already has a pending/granted join request for this organization;"
+            + " a member joins another department through a department request"));
+      }
+      if (Objects.equals(request.officialEmail(), officialEmail)) {
+        return Optional.of(new DxConflictException("This email has been used already!"));
+      }
+    }
+    return Optional.empty();
   }
 
   public void getJoinOrganisationRequests(RoutingContext ctx) {
@@ -200,8 +202,8 @@ public class OrganizationJoinRequestHandler {
   }
 
   /**
-   * Dept Admin: join requests for the department the caller administers and
-   * all of its sub-departments, narrowable by {@code ?departmentScope=}. Only
+   * Dept Admin: join requests for the departments the caller administers and
+   * all of their sub-departments, narrowable by {@code ?departmentScope=}. Only
    * reachable by a dept_admin (the route guard publishes their subtree).
    */
   public void getDepartmentJoinRequests(RoutingContext ctx) {
@@ -226,24 +228,8 @@ public class OrganizationJoinRequestHandler {
               ALLOWED_FILTER_MAP_FOR_ORG_JOIN_REQUEST, APPROVAL_SCOPE),
             Map.of(
               ORGANIZATION_ID, orgId.toString(),
-              APPROVAL_SCOPE, approvableScopes(nodeIds, deptAdminScope.adminOfNodeId()))))
+              APPROVAL_SCOPE, deptAdminScope.approvableScopes(nodeIds))))
       .onFailure(ctx::fail);
-  }
-
-  /**
-   * approval_scope values a dept_admin can act on: member requests anywhere in {@code nodeIds},
-   * but dept_admin requests only below their own department -- one for their own department
-   * needs someone above them, so it is left out of their list.
-   */
-  static List<String> approvableScopes(List<String> nodeIds, UUID adminOfNodeId) {
-    List<String> scopes = new ArrayList<>();
-    for (String nodeId : nodeIds) {
-      scopes.add(Role.USER.getRoleName() + ":" + nodeId);
-      if (!nodeId.equals(adminOfNodeId.toString())) {
-        scopes.add(Role.DEPT_ADMIN.getRoleName() + ":" + nodeId);
-      }
-    }
-    return scopes;
   }
 
   private void listJoinRequests(
@@ -371,19 +357,16 @@ public class OrganizationJoinRequestHandler {
         .compose(
             request -> {
               if (request == null) {
-                ctx.fail(new DxBadRequestException("Join organisation request not found"));
                 return Future.failedFuture(
                     new DxBadRequestException("Join organisation request not found"));
               }
 
               if (!request.status().equals(Status.PENDING.getStatus())) {
-                ctx.fail(new DxBadRequestException("Only pending requests can be deleted"));
                 return Future.failedFuture(
                     new DxBadRequestException("Only pending requests can be deleted"));
               }
 
               if (!request.userId().equals(userId)) {
-                ctx.fail(new DxForbiddenException("User is not authorized to delete this request"));
                 return Future.failedFuture(
                     new DxForbiddenException("User is not authorized to delete this request"));
               }

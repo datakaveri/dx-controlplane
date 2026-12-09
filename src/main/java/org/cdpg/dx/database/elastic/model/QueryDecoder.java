@@ -7,6 +7,7 @@ import static org.cdpg.dx.aaa.common.Constants.VERIFIED_API;
 import static org.cdpg.dx.aaa.common.Constants.VERIFIED_SFTP;
 import static org.cdpg.dx.database.elastic.util.Constants.*;
 
+import io.vertx.core.json.JsonArray;
 import java.util.*;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -181,7 +182,7 @@ public class QueryDecoder {
     if (request.getHierarchyNodeIds() != null) {
       Map<String, Object> termsParams = new HashMap<>();
       termsParams.put(FIELD, "hierarchyNodeId" + KEYWORD_KEY);
-      termsParams.put(VALUE, request.getHierarchyNodeIds());
+      termsParams.put(VALUE, new JsonArray(request.getHierarchyNodeIds()));
       mustQueries.add(new QueryModel(QueryType.TERMS, termsParams));
     }
     boolQuery.setMustQueries(mustQueries);
@@ -473,7 +474,8 @@ public class QueryDecoder {
     // for NAME/ITEM_STATUS/PUBLISH_STATUS above.
     Map<String, Object> termsParams = new HashMap<>();
     termsParams.put(FIELD, "hierarchyNodeId" + KEYWORD_KEY);
-    termsParams.put(VALUE, nodeIds);
+    // QueryModel TERMS takes a JsonArray (a raw List fails its String cast when built locally)
+    termsParams.put(VALUE, new JsonArray(nodeIds));
     filterQueries.add(new QueryModel(QueryType.TERMS, termsParams));
 
     return buildBooleanQuery(filterQueries);

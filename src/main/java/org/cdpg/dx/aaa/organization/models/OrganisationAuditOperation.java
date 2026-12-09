@@ -30,8 +30,10 @@ public enum OrganisationAuditOperation
   REQUEST_HIERARCHY_DEFINITION("Request definition of organisation department hierarchy"),
   UPDATE_HIERARCHY_DEFINITION_REQUEST("Update organisation hierarchy definition request status"),
   ASSIGN_DEPT_ADMIN("Assign department admin"),
-  REQUEST_DEPT_ADMIN("Request to become department admin"),
-  APPROVE_DEPT_ADMIN_REQUEST("Approve or reject department admin request");
+  REQUEST_DEPT_MEMBERSHIP("Request to join a department as member or department admin"),
+  GET_DEPT_MEMBERSHIP_REQUESTS("Get department membership requests"),
+  UPDATE_DEPT_MEMBERSHIP_REQUEST("Approve or reject a department membership request"),
+  REMOVE_FROM_DEPARTMENT("Remove a member from a department");
 
   private final String value;
 
