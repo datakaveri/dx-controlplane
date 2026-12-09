@@ -12,13 +12,13 @@ import java.util.Map;
 import java.util.UUID;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
-import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
 import org.cdpg.dx.aaa.organization.dao.impl.OrganizationDAOImpl;
 import org.cdpg.dx.aaa.organization.dao.impl.OrganizationHierarchyNodeDAOImpl;
 import org.cdpg.dx.aaa.organization.dao.impl.OrganizationUserDAOImpl;
+import org.cdpg.dx.aaa.organization.dao.impl.OrganizationUserDepartmentDAOImpl;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope.DepartmentFilter;
-import org.cdpg.dx.aaa.organization.models.Role;
+import org.cdpg.dx.aaa.organization.service.DeptAdminScopeResolver;
 import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationHierarchyServiceImpl;
 import org.cdpg.dx.auth.model.Scopes;
@@ -33,8 +33,8 @@ import org.cdpg.dx.keycloak.config.KeycloakConstants;
  * Grants the department-level scopes ({@link Scopes#DEPT_ADMIN}) to a dept_admin caller ahead of
  * the route's {@code AuthorizationHandler} scope check.
  *
- * <p>dept_admin is an organization-membership role ({@code organization_users.role} +
- * {@code admin_of_node_id}), not a Keycloak realm role, so a dept_admin's token carries no
+ * <p>dept_admin is a department-membership role ({@code organization_user_departments}), not a
+ * Keycloak realm role, so a dept_admin's token carries no
  * department scopes. This handler resolves the caller's membership from the database instead:
  *
  * <ul>
@@ -54,12 +54,12 @@ public class DeptAdminAccessHandler {
   public static final String DEPARTMENT_SCOPE_PARAM = "departmentScope";
   public static final String DEPARTMENT_ID_PARAM = "departmentId";
 
-  private final OrganizationUserDAO organizationUserDAO;
+  private final DeptAdminScopeResolver scopeResolver;
   private final OrganizationHierarchyService hierarchyService;
 
   public DeptAdminAccessHandler(
-      OrganizationUserDAO organizationUserDAO, OrganizationHierarchyService hierarchyService) {
-    this.organizationUserDAO = organizationUserDAO;
+      DeptAdminScopeResolver scopeResolver, OrganizationHierarchyService hierarchyService) {
+    this.scopeResolver = scopeResolver;
     this.hierarchyService = hierarchyService;
   }
 
@@ -68,10 +68,15 @@ public class DeptAdminAccessHandler {
    * circular dependency on the full OrganizationService.
    */
   public static DeptAdminAccessHandler create(PostgresService pgService) {
-    return new DeptAdminAccessHandler(
-        new OrganizationUserDAOImpl(pgService),
+    OrganizationHierarchyService hierarchyService =
         new OrganizationHierarchyServiceImpl(
-            new OrganizationDAOImpl(pgService), new OrganizationHierarchyNodeDAOImpl(pgService)));
+            new OrganizationDAOImpl(pgService), new OrganizationHierarchyNodeDAOImpl(pgService));
+    return new DeptAdminAccessHandler(
+        new DeptAdminScopeResolver(
+            new OrganizationUserDAOImpl(pgService),
+            new OrganizationUserDepartmentDAOImpl(pgService),
+            hierarchyService),
+        hierarchyService);
   }
 
   /** The caller's dept_admin subtree, or null when the caller is not a dept_admin. */
@@ -231,32 +236,18 @@ public class DeptAdminAccessHandler {
     }
     UUID userId = dxUser.sub();
 
-    return organizationUserDAO
-        .getByOrganizationIdAndUserId(orgId, userId)
-        .compose(
-            orgUser -> {
-              if (orgUser == null
-                  || orgUser.role() != Role.DEPT_ADMIN
-                  || orgUser.adminOfNodeId() == null) {
-                return Future.succeededFuture(null);
+    return scopeResolver
+        .resolve(orgId, userId)
+        .onSuccess(
+            scope -> {
+              if (scope != null) {
+                LOGGER.debug(
+                    "Caller {} is dept_admin of {} in org {} ({} departments in scope)",
+                    userId,
+                    scope.adminOfNodeIds(),
+                    orgId,
+                    scope.nodeIds().size());
               }
-
-              return hierarchyService
-                  .getDescendantNodeIds(orgId, orgUser.adminOfNodeId())
-                  .map(
-                      (List<UUID> nodeIds) -> {
-                        if (nodeIds == null || nodeIds.isEmpty()) {
-                          return null;
-                        }
-                        LOGGER.debug(
-                            "Caller {} is dept_admin of {} in org {} ({} departments in scope)",
-                            userId,
-                            orgUser.adminOfNodeId(),
-                            orgId,
-                            nodeIds.size());
-                        return new DeptAdminScope(
-                            orgId, userId, orgUser.adminOfNodeId(), List.copyOf(nodeIds));
-                      });
             });
   }
 }

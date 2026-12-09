@@ -2,6 +2,7 @@ package org.cdpg.dx.aaa.organization.service;
 
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -58,12 +59,14 @@ public class OrganizationServiceImpl implements OrganizationService {
             factory.organizationApprovalDAO(),
             factory.organizationHierarchyNodeDAO(),
             factory.organizationUserDAO(),
+            factory.organizationUserDepartmentDAO(),
             new OrganizationApprovalPolicyImpl(),
             organizationHierarchyService);
     OrganizationMembershipServiceImpl membershipImpl =
         new OrganizationMembershipServiceImpl(
             factory.organizationJoinRequestDAO(),
             factory.organizationUserDAO(),
+            factory.organizationUserDepartmentDAO(),
             factory.organizationDAO(),
             keycloakUserService,
             itemService,
@@ -80,8 +83,9 @@ public class OrganizationServiceImpl implements OrganizationService {
     DeptAdminServiceImpl deptAdminServiceImpl =
         new DeptAdminServiceImpl(
             factory.organizationUserDAO(),
+            factory.organizationUserDepartmentDAO(),
             organizationHierarchyService,
-            factory.deptAdminRequestDAO(),
+            factory.membershipRequestDAO(),
             organizationApprovalServiceImpl,
             keycloakUserService);
 
@@ -427,27 +431,74 @@ public class OrganizationServiceImpl implements OrganizationService {
   }
 
   @Override
-  public Future<OrganizationUser> assignDeptAdmin(
+  public Future<OrganizationUserDepartment> assignDeptAdmin(
       UUID organizationId, UUID assignerUserId, UUID targetUserId, UUID departmentNodeId) {
     return deptAdminService.assignDeptAdmin(
         organizationId, assignerUserId, targetUserId, departmentNodeId);
   }
 
   @Override
-  public Future<DeptAdminRequest> requestDeptAdmin(UUID organizationId, UUID requesterUserId) {
-    return deptAdminService.requestDeptAdmin(organizationId, requesterUserId);
+  public Future<DepartmentMembershipRequest> createMembershipRequest(
+      UUID organizationId,
+      UUID requesterUserId,
+      UUID departmentNodeId,
+      Role role,
+      JsonObject additionalInfo) {
+    return deptAdminService.createMembershipRequest(
+        organizationId, requesterUserId, departmentNodeId, role, additionalInfo);
   }
 
   @Override
-  public Future<DeptAdminRequest> getDeptAdminRequestById(UUID requestId) {
-    return deptAdminService.getDeptAdminRequestById(requestId);
+  public Future<DepartmentMembershipRequest> getMembershipRequestById(UUID requestId) {
+    return deptAdminService.getMembershipRequestById(requestId);
   }
 
   @Override
-  public Future<OrganizationUser> updateDeptAdminRequestStatus(
+  public Future<PaginatedResult<DepartmentMembershipRequest>> getMembershipRequests(
+      PaginatedRequest request) {
+    return deptAdminService.getMembershipRequests(request);
+  }
+
+  @Override
+  public Future<List<DepartmentMembershipRequest>> getUserMembershipRequests(UUID userId) {
+    return deptAdminService.getUserMembershipRequests(userId);
+  }
+
+  @Override
+  public Future<DepartmentMembershipRequest> updateMembershipRequestStatus(
       UUID organizationId, UUID requestId, UUID approverUserId, Status status, String remarks) {
-    return deptAdminService.updateDeptAdminRequestStatus(
+    return deptAdminService.updateMembershipRequestStatus(
         organizationId, requestId, approverUserId, status, remarks);
+  }
+
+  @Override
+  public Future<List<OrganizationUserDepartment>> getUserDepartments(
+      UUID organizationId, UUID userId) {
+    return deptAdminService.getUserDepartments(organizationId, userId);
+  }
+
+  @Override
+  public Future<List<OrganizationUserDepartment>> getDepartmentsOfUsers(
+      UUID organizationId, Collection<UUID> userIds) {
+    return deptAdminService.getDepartmentsOfUsers(organizationId, userIds);
+  }
+
+  @Override
+  public Future<List<UUID>> getUserIdsInDepartments(
+      UUID organizationId, Collection<String> nodeIds) {
+    return deptAdminService.getUserIdsInDepartments(organizationId, nodeIds);
+  }
+
+  @Override
+  public Future<Void> removeFromDepartment(
+      UUID organizationId, UUID userId, UUID departmentNodeId) {
+    return deptAdminService.removeFromDepartment(organizationId, userId, departmentNodeId);
+  }
+
+  @Override
+  public Future<Void> revokeDeptAdmin(
+      UUID organizationId, UUID userId, Collection<UUID> nodeIds) {
+    return deptAdminService.revokeDeptAdmin(organizationId, userId, nodeIds);
   }
 
   @Override

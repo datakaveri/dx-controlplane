@@ -295,7 +295,7 @@ public class OrganizationController implements ApiController {
         .handler(hierarchyDefinitionHandler::getAllDefinitionRequests);
 
     /* =========================
-     * Dept admin assignment / self-request
+     * Department membership: dept_admin assignment, membership requests
      * (authorization against the target department is done inside the
      * handler/service, not the route guard -- an org_admin or any ancestor
      * dept_admin may act, which plain scope membership can't express)
@@ -307,16 +307,34 @@ public class OrganizationController implements ApiController {
         .handler(orgOrDeptAdminAccess)
         .handler(deptAdminHandler::assignDeptAdmin);
 
+    // Any member asks to join another department (as member or dept_admin).
     routerBuilder
-        .operation(OP_REQUEST_DEPT_ADMIN)
+        .operation(OP_CREATE_DEPT_MEMBERSHIP_REQUEST)
         .handler(auditingHandler::handleApiAudit)
-        .handler(deptAdminHandler::requestDeptAdmin);
+        .handler(deptAdminHandler::createMembershipRequest);
 
     routerBuilder
-        .operation(OP_APPROVE_DEPT_ADMIN_REQUEST)
+        .operation(OP_GET_DEPT_MEMBERSHIP_REQUESTS)
         .handler(auditingHandler::handleApiAudit)
         .handler(orgOrDeptAdminAccess)
-        .handler(deptAdminHandler::updateDeptAdminRequestStatus);
+        .handler(deptAdminHandler::getMembershipRequests);
+
+    routerBuilder
+        .operation(OP_GET_USER_DEPT_MEMBERSHIP_REQUESTS)
+        .handler(auditingHandler::handleApiAudit)
+        .handler(deptAdminHandler::getUserMembershipRequests);
+
+    routerBuilder
+        .operation(OP_UPDATE_DEPT_MEMBERSHIP_REQUEST)
+        .handler(auditingHandler::handleApiAudit)
+        .handler(orgOrDeptAdminAccess)
+        .handler(deptAdminHandler::updateMembershipRequestStatus);
+
+    routerBuilder
+        .operation(OP_REMOVE_ORG_USER_FROM_DEPARTMENT)
+        .handler(auditingHandler::handleApiAudit)
+        .handler(orgOrDeptAdminAccess)
+        .handler(userHandler::removeUserFromDepartment);
 
   }
 }

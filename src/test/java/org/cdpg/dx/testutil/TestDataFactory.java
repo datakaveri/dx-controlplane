@@ -83,8 +83,6 @@ public final class TestDataFactory {
         "9876543210",
         "user@example.com",
         null,
-        null,
-        null,
         null);
   }
 

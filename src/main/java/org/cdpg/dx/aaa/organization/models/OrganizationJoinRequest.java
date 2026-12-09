@@ -42,11 +42,18 @@ public record OrganizationJoinRequest(
     if (requestedRole == Role.ADMIN) {
       throw new DxValidationException("departmentRole must be either member or dept_admin");
     }
-    additionalInfo = additionalInfo == null || additionalInfo.isEmpty() ? null : additionalInfo;
-    if (additionalInfo != null && additionalInfo.encode().length() > MAX_ADDITIONAL_INFO_LENGTH) {
+    additionalInfo = normalizeAdditionalInfo(additionalInfo);
+  }
+
+  /** Null for an absent/empty object; rejects one over {@link #MAX_ADDITIONAL_INFO_LENGTH}. */
+  static JsonObject normalizeAdditionalInfo(JsonObject additionalInfo) {
+    JsonObject info =
+        additionalInfo == null || additionalInfo.isEmpty() ? null : additionalInfo;
+    if (info != null && info.encode().length() > MAX_ADDITIONAL_INFO_LENGTH) {
       throw new DxValidationException(
           "additionalInfo must be at most " + MAX_ADDITIONAL_INFO_LENGTH + " characters");
     }
+    return info;
   }
 
   public boolean requestsDeptAdmin() {
@@ -65,7 +72,7 @@ public record OrganizationJoinRequest(
   }
 
   /** Reads {@code additional_info}: a JSON object, or its text form from a JSONB column. */
-  private static JsonObject parseAdditionalInfo(Object raw) {
+  static JsonObject parseAdditionalInfo(Object raw) {
     if (raw == null) {
       return null;
     }

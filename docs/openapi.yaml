@@ -12807,7 +12807,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotFound'
-  /iudx/v2/auth/organizations/{organization_id}/dept-admin-requests:
+  /iudx/v2/auth/organizations/{organization_id}/department-membership-requests:
     parameters:
       - name: organization_id
         in: path
@@ -12818,20 +12818,74 @@ paths:
           format: uuid
     post:
       tags:
-        - Organisation – Department Admins
-      summary: Request to become admin of my own department
-      operationId: post-auth-v2-organisation-dept-admin-requests
+        - Organisation – Department Membership
+      summary: Request to join a department as member or department admin
+      operationId: post-auth-v2-organisation-department-membership-requests
       description: |
-        A member requests to become the admin of the department they already
-        belong to. Approvable by the org_admin or any strict ancestor dept_admin
-        above them (never by the department's own, not-yet-existing admin).
+        An existing member of the organisation asks to join another department,
+        either as a plain `member` (default) or as its `dept_admin`. A member may
+        belong to, and administer, several departments.
+
+        Approvers:
+        - **member** request: the org_admin, or a dept_admin of that department
+          or any department above it.
+        - **dept_admin** request: the org_admin, or a dept_admin *strictly above*
+          that department. A dept_admin may approve their own request for a
+          department below one they administer.
+
+        The caller's organisation (from token) must match `{organization_id}`.
 
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
+      x-codeSamples:
+        - lang: cURL
+          label: Request to join a department
+          source: |
+            curl --location --request POST 'https://${HOSTNAME}/iudx/v2/auth/organizations/{organization_id}/department-membership-requests' \
+            --header 'Authorization: Bearer <your-token>' \
+            --header 'Content-Type: application/json' \
+            --data '{ "departmentId": "4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f", "departmentRole": "member" }'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - departmentId
+              properties:
+                departmentId:
+                  type: string
+                  format: uuid
+                  description: The department to join.
+                departmentRole:
+                  type: string
+                  enum:
+                    - member
+                    - dept_admin
+                  default: member
+                  description: The role asked for in that department.
+                additionalInfo:
+                  type: object
+                  additionalProperties: true
+                  description: Optional, UI-owned details (e.g. a purpose). Stored and returned as-is.
+            examples:
+              member:
+                summary: Join another department as a member
+                value:
+                  departmentId: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                  departmentRole: member
+              deptAdmin:
+                summary: Ask to become the admin of a department
+                value:
+                  departmentId: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                  departmentRole: dept_admin
+                  additionalInfo:
+                    purpose: I lead the Data Services team.
       responses:
-        '201':
-          description: Dept_admin request submitted successfully
+        '200':
+          description: Department membership request submitted successfully
           content:
             application/json:
               schema:
@@ -12844,18 +12898,27 @@ paths:
                     type: string
                     example: Success
                   result:
-                    $ref: '#/components/schemas/DeptAdminRequest'
+                    $ref: '#/components/schemas/DepartmentMembershipRequest'
               example:
                 type: urn:dx:controlPlane:success
                 title: Success
                 result:
                   id: 2c3d4e5f-6a7b-4c8d-8e9f-1a2b3c4d5e6f
-                  organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                  userId: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
-                  requestedNodeId: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                  organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                  user_id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                  requested_node_id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                  requested_role: dept_admin
+                  additional_info:
+                    purpose: I lead the Data Services team.
                   status: pending
-                  createdAt: '2026-11-20T09:30:00.000000'
-                  updatedAt: '2026-11-20T09:30:00.000000'
+                  created_at: '2026-12-08T09:30:00.000000'
+                  updated_at: '2026-12-08T09:30:00.000000'
+        '400':
+          description: Bad Request - departmentId missing or invalid, departmentRole not member or dept_admin, or additionalInfo not a JSON object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/generalBadRequest'
         '401':
           description: Unauthorized
           content:
@@ -12863,18 +12926,158 @@ paths:
               schema:
                 $ref: '#/components/schemas/Unauthorized'
         '403':
-          description: Forbidden - Caller is not a member of any department
+          description: Forbidden - Caller is not a member of this organisation
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Forbidden'
+        '404':
+          description: Not Found - Department does not exist in this organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFound'
         '409':
-          description: Conflict - Already admin of this department, or a request is already pending
+          description: Conflict - Already a member (or admin) of this department, or a request is already pending
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/unAuthorizedAccess'
-  /iudx/v2/auth/organizations/{organization_id}/dept-admin-requests/{request_id}:
+    get:
+      tags:
+        - Organisation – Department Membership
+      summary: List department membership requests the caller can act on
+      operationId: get-auth-v2-organisation-department-membership-requests
+      description: |
+        Paginated list of department membership requests.
+
+        - **org_admin**: every request of the organisation; `departmentId`
+          narrows to that department and its sub-departments.
+        - **dept_admin**: member requests anywhere in the departments they
+          administer (and below), and dept_admin requests strictly below a
+          department they administer, including their own. `departmentScope`
+          narrows the list.
+
+        Each row carries the requested `department` (id, name, hierarchy, path)
+        and the requester's Keycloak roles.
+
+        **Log Type:** `USER_ACTION`
+      security:
+        - authorization: []
+      parameters:
+        - $ref: '#/components/parameters/DepartmentScopeParam'
+        - $ref: '#/components/parameters/DepartmentIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+        - $ref: '#/components/parameters/SortingParam'
+        - $ref: '#/components/parameters/StatusParam'
+        - name: userId
+          in: query
+          required: false
+          description: Only requests made by this user.
+          schema:
+            type: string
+            format: uuid
+        - name: departmentRole
+          in: query
+          required: false
+          description: Only requests for this role.
+          schema:
+            type: string
+            enum:
+              - member
+              - dept_admin
+      x-codeSamples:
+        - lang: cURL
+          label: List pending department membership requests
+          source: |
+            curl --location 'https://${HOSTNAME}/iudx/v2/auth/organizations/{organization_id}/department-membership-requests?status=pending&page=1&size=10' \
+            --header 'Authorization: Bearer <your-token>'
+      responses:
+        '200':
+          description: Paginated list of department membership requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    example: urn:dx:controlPlane:success
+                  title:
+                    type: string
+                    example: Success
+                  result:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/DepartmentMembershipRequest'
+                        - type: object
+                          properties:
+                            roles:
+                              type: array
+                              items:
+                                type: string
+                              description: Keycloak roles of the user
+                            account_enabled:
+                              type: boolean
+                              description: Whether the user's account is active in Keycloak
+                  paginationInfo:
+                    $ref: '#/components/schemas/PaginationInfo'
+              example:
+                type: urn:dx:controlPlane:success
+                title: Success
+                result:
+                  - id: 2c3d4e5f-6a7b-4c8d-8e9f-1a2b3c4d5e6f
+                    organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    user_id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                    requested_node_id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                    requested_role: member
+                    status: pending
+                    created_at: '2026-12-08T09:30:00.000000'
+                    updated_at: '2026-12-08T09:30:00.000000'
+                    department:
+                      id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                      name: Data Services
+                      hierarchy:
+                        - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                          name: Google
+                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                          name: Engineering
+                        - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                          name: Platform
+                        - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                          name: Data Services
+                      path: google.engineering.platform.data_services
+                    roles:
+                      - consumer
+                    account_enabled: true
+                paginationInfo:
+                  page: 1
+                  size: 10
+                  totalCount: 1
+                  totalPages: 1
+                  hasNext: false
+                  hasPrevious: false
+        '400':
+          description: Bad Request - Invalid organisation ID or filter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/generalBadRequest'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+        '403':
+          description: Forbidden - Caller is not the org_admin or a dept_admin of this organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Forbidden'
+  /iudx/v2/auth/organizations/{organization_id}/department-membership-requests/{request_id}:
     parameters:
       - name: organization_id
         in: path
@@ -12886,18 +13089,27 @@ paths:
       - name: request_id
         in: path
         required: true
-        description: UUID of the dept_admin request.
+        description: UUID of the department membership request.
         schema:
           type: string
           format: uuid
     put:
       tags:
-        - Organisation – Department Admins
-      summary: Approve or reject a dept_admin self-request
-      operationId: put-auth-v2-organisation-dept-admin-request
+        - Organisation – Department Membership
+      summary: Approve or reject a department membership request
+      operationId: put-auth-v2-organisation-department-membership-request
       description: |
-        Org_admin, or a strict ancestor dept_admin above the requester's
-        department, approves or rejects the request.
+        Approves (`granted`) or rejects (`rejected`) a department membership
+        request.
+
+        - **member** request: the org_admin, or a dept_admin of that department
+          or any department above it.
+        - **dept_admin** request: the org_admin, or a dept_admin strictly above
+          that department (a department's admin cannot appoint a peer). A
+          dept_admin may approve their own request for a department below one
+          they administer.
+
+        On approval the user is added to the department with the requested role.
 
         **Log Type:** `USER_ACTION`
       security:
@@ -12920,7 +13132,7 @@ paths:
                   type: string
             examples:
               approve:
-                summary: Approve (only someone above the department may)
+                summary: Approve
                 value:
                   status: granted
                   remarks: Welcome aboard
@@ -12931,7 +13143,7 @@ paths:
                   remarks: Platform already has an admin
       responses:
         '200':
-          description: Dept_admin request updated successfully
+          description: Department membership request updated successfully
           content:
             application/json:
               schema:
@@ -12943,8 +13155,14 @@ paths:
                   title:
                     type: string
                     example: Success
+                  result:
+                    type: string
+              example:
+                type: urn:dx:controlPlane:success
+                title: Success
+                result: Department membership request approved successfully
         '400':
-          description: Bad Request - Invalid status
+          description: Bad Request - Invalid IDs or status (only granted or rejected)
           content:
             application/json:
               schema:
@@ -12973,6 +13191,159 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/unAuthorizedAccess'
+  /iudx/v2/auth/user/organisations/department-membership-requests:
+    get:
+      tags:
+        - Organisation – Department Membership
+      summary: List my department membership requests
+      operationId: get-auth-v2-user-department-membership-requests
+      description: |
+        The caller's own department membership requests in their current
+        organisation, newest first, each with the requested `department`.
+        Returns an empty list when the caller belongs to no organisation.
+
+        **Log Type:** `USER_ACTION`
+      security:
+        - authorization: []
+      x-codeSamples:
+        - lang: cURL
+          label: My department membership requests
+          source: |
+            curl --location 'https://${HOSTNAME}/iudx/v2/auth/user/organisations/department-membership-requests' \
+            --header 'Authorization: Bearer <your-token>'
+      responses:
+        '200':
+          description: The caller's department membership requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    example: urn:dx:controlPlane:success
+                  title:
+                    type: string
+                    example: Success
+                  result:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DepartmentMembershipRequest'
+              example:
+                type: urn:dx:controlPlane:success
+                title: Success
+                result:
+                  - id: 2c3d4e5f-6a7b-4c8d-8e9f-1a2b3c4d5e6f
+                    organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    user_id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                    requested_node_id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                    requested_role: dept_admin
+                    status: pending
+                    created_at: '2026-12-08T09:30:00.000000'
+                    updated_at: '2026-12-08T09:30:00.000000'
+                    department:
+                      id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                      name: Data Services
+                      hierarchy:
+                        - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                          name: Data Services
+                      path: data_services
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+  /iudx/v2/auth/organisations/{id}/users/{user_id}/departments/{department_id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: UUID of the organisation.
+        schema:
+          type: string
+          format: uuid
+      - name: user_id
+        in: path
+        required: true
+        description: UUID of the member.
+        schema:
+          type: string
+          format: uuid
+      - name: department_id
+        in: path
+        required: true
+        description: UUID of the department to remove the member from.
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags:
+        - Organisation – Department Membership
+      summary: Remove a member from a department
+      operationId: delete-auth-v2-organisation-user-department
+      description: |
+        Removes the member from one department. They stay in the organisation
+        and in any other departments. If they were that department's admin, the
+        admin role for it goes too.
+
+        Allowed for the org_admin, or a dept_admin when the department is in a
+        subtree they administer. A dept_admin cannot remove themself, the
+        org_admin, or the admin of their own or a higher department.
+
+        **Log Type:** `USER_ACTION`
+      security:
+        - authorization: []
+      x-codeSamples:
+        - lang: cURL
+          label: Remove a member from a department
+          source: |
+            curl --location --request DELETE 'https://${HOSTNAME}/iudx/v2/auth/organisations/{id}/users/{user_id}/departments/{department_id}' \
+            --header 'Authorization: Bearer <your-token>'
+      responses:
+        '200':
+          description: Member removed from the department
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    example: urn:dx:controlPlane:success
+                  title:
+                    type: string
+                    example: Success
+                  result:
+                    type: string
+              example:
+                type: urn:dx:controlPlane:success
+                title: Success
+                result: User removed from the department successfully
+        '400':
+          description: Bad Request - Invalid IDs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/generalBadRequest'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+        '403':
+          description: Forbidden - Caller may not manage this member or department
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Forbidden'
+        '404':
+          description: Not Found - User is not a member of this department
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFound'
   /iudx/v2/auth/user/platform/provider-requests:
     post:
       tags:
@@ -26608,35 +26979,48 @@ components:
         updatedAt:
           type: string
           format: date-time
-    DeptAdminRequest:
+    DepartmentMembershipRequest:
       type: object
+      description: An existing member's request to join a department as member or dept_admin.
       properties:
         id:
           type: string
           format: uuid
-        organizationId:
+        organization_id:
           type: string
           format: uuid
-        userId:
+        user_id:
           type: string
           format: uuid
-          description: UUID of the member requesting to become dept_admin
-        departmentId:
+          description: UUID of the requesting member
+        requested_node_id:
           type: string
           format: uuid
-          description: The requester's own department (what they're requesting to administer)
+          description: The department asked for
+        requested_role:
+          type: string
+          enum:
+            - member
+            - dept_admin
+        additional_info:
+          type: object
+          additionalProperties: true
+          description: Optional, UI-owned details sent with the request
         status:
           type: string
           enum:
             - pending
             - granted
             - rejected
-        createdAt:
+        created_at:
           type: string
           format: date-time
-        updatedAt:
+        updated_at:
           type: string
           format: date-time
+        department:
+          type: object
+          description: The requested department (id, name, hierarchy, path), when it resolves
     ShareUser:
       type: object
       description: A user resolved from Keycloak. Name/email fields are null if the lookup fails.

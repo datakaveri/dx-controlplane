@@ -32,9 +32,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cdpg.dx.aaa.item.service.ItemService;
 import org.cdpg.dx.aaa.item.util.GetItemRequest;
-import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
 import org.cdpg.dx.aaa.organization.models.Role;
-import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
+import org.cdpg.dx.aaa.organization.service.DeptAdminScopeResolver;
 import org.cdpg.dx.acl.accessRequest.dao.AccessRequestDao;
 import org.cdpg.dx.acl.accessRequest.dao.model.AccessRequestDto;
 import org.cdpg.dx.acl.accessRequest.dao.model.AccessRequestSummary;
@@ -72,8 +71,7 @@ public class AccessRequestServiceImpl implements AccessRequestService {
   private final PolicyDao policyDao;
   private final AccessRuleDao accessRuleDao;
   private final KeycloakUserService keycloakUserService;
-  private final OrganizationUserDAO organizationUserDAO;
-  private final OrganizationHierarchyService organizationHierarchyService;
+  private final DeptAdminScopeResolver deptAdminScopeResolver;
 
   public AccessRequestServiceImpl(
       KeycloakUserService keycloakUserService,
@@ -81,15 +79,13 @@ public class AccessRequestServiceImpl implements AccessRequestService {
       AccessRequestDao accessRequestDao,
       PolicyDao policyDao,
       AccessRuleDao accessRuleDao,
-      OrganizationUserDAO organizationUserDAO,
-      OrganizationHierarchyService organizationHierarchyService) {
+      DeptAdminScopeResolver deptAdminScopeResolver) {
     this.keycloakUserService = keycloakUserService;
     this.itemService = itemService;
     this.accessRequestDao = Objects.requireNonNull(accessRequestDao);
     this.policyDao = policyDao;
     this.accessRuleDao = accessRuleDao;
-    this.organizationUserDAO = organizationUserDAO;
-    this.organizationHierarchyService = organizationHierarchyService;
+    this.deptAdminScopeResolver = deptAdminScopeResolver;
   }
 
   /**
@@ -102,20 +98,7 @@ public class AccessRequestServiceImpl implements AccessRequestService {
       return Future.succeededFuture(null);
     }
 
-    return organizationUserDAO
-        .getByOrganizationIdAndUserId(organizationId, userId)
-        .compose(
-            orgUser -> {
-              if (orgUser == null
-                  || orgUser.role() != Role.DEPT_ADMIN
-                  || orgUser.adminOfNodeId() == null) {
-                return Future.succeededFuture(null);
-              }
-
-              return organizationHierarchyService
-                  .getDescendantNodeIds(organizationId, orgUser.adminOfNodeId())
-                  .map(ids -> ids.stream().map(UUID::toString).collect(Collectors.toList()));
-            });
+    return deptAdminScopeResolver.resolveNodeIdStrings(organizationId, userId);
     // No recover-to-null here: dept_admins reach approve/reject with org-admin
     // authority, so a failed lookup must fail the request rather than silently
     // lift their subtree restriction.

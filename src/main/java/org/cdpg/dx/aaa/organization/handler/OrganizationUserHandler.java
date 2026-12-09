@@ -4,12 +4,13 @@ import static org.cdpg.dx.aaa.common.Constants.ID;
 import static org.cdpg.dx.aaa.organization.config.Constants.ALLOWED_FILTER_MAP_FOR_ORG_USERS;
 import static org.cdpg.dx.aaa.organization.config.Constants.API_TO_DB_ORG_USERS;
 import static org.cdpg.dx.aaa.organization.config.Constants.CREATED_AT;
-import static org.cdpg.dx.aaa.organization.config.Constants.HIERARCHY_NODE_ID;
 import static org.cdpg.dx.aaa.organization.config.Constants.ORGANIZATION_ID;
+import static org.cdpg.dx.aaa.organization.config.Constants.USER_ID;
 import static org.cdpg.dx.aaa.organization.config.Constants.USER_NAME;
 import static org.cdpg.dx.database.postgres.util.Constants.DEFAULT_SORTING_ORDER;
 
 import io.vertx.core.Future;
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.RoutingContext;
 import java.util.HashMap;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
@@ -24,6 +26,7 @@ import org.cdpg.dx.aaa.organization.audit.OrganizationAuditHelper;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
 import org.cdpg.dx.aaa.organization.models.OrganisationAuditOperation;
 import org.cdpg.dx.aaa.organization.models.OrganizationUser;
+import org.cdpg.dx.aaa.organization.models.OrganizationUserDepartment;
 import org.cdpg.dx.aaa.organization.models.Role;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.aaa.organization.util.DepartmentPaths;
@@ -98,12 +101,11 @@ public class OrganizationUserHandler {
     listOrganisationUsers(
         ctx,
         orgId,
-        DeptAdminAccessHandler.withDepartmentIdParam(
-            ALLOWED_FILTER_MAP_FOR_ORG_USERS, HIERARCHY_NODE_ID));
+        DeptAdminAccessHandler.withDepartmentIdParam(ALLOWED_FILTER_MAP_FOR_ORG_USERS, USER_ID));
   }
 
   /**
-   * Dept Admin: members of the department the caller administers and all of its
+   * Dept Admin: members of the departments the caller administers and all of their
    * sub-departments, narrowable by {@code ?departmentScope=}. Only reachable by a dept_admin (the
    * route guard publishes their subtree).
    */
@@ -120,25 +122,31 @@ public class OrganizationUserHandler {
     listOrganisationUsers(
         ctx,
         orgId,
-        DeptAdminAccessHandler.withDepartmentParams(
-            ALLOWED_FILTER_MAP_FOR_ORG_USERS, HIERARCHY_NODE_ID));
+        DeptAdminAccessHandler.withDepartmentParams(ALLOWED_FILTER_MAP_FOR_ORG_USERS, USER_ID));
   }
 
   /**
-   * Organisation members, restricted to {@code ?departmentId=} (and its sub-departments) when
-   * given, and always to the caller's subtree for a dept_admin. Each row carries its department
-   * and, for a dept_admin, the department they administer.
+   * Organisation members, restricted to members of {@code ?departmentId=} (and its
+   * sub-departments) when given, and always to members of the caller's subtrees for a dept_admin.
+   * Each row lists every department the member belongs to, with their role in it.
    */
   private void listOrganisationUsers(
       RoutingContext ctx, UUID orgId, Map<String, String> allowedFilters) {
     deptAdminAccess
         .departmentNodeIds(ctx, orgId)
         .compose(
-            nodeIds -> {
+            nodeIds ->
+                nodeIds == null
+                    ? Future.succeededFuture((List<String>) null)
+                    : organizationService
+                        .getUserIdsInDepartments(orgId, nodeIds)
+                        .map(ids -> ids.stream().map(UUID::toString).toList()))
+        .compose(
+            userIds -> {
               Map<String, Object> additionalFilters = new HashMap<>();
               additionalFilters.put(ORGANIZATION_ID, orgId.toString());
-              if (nodeIds != null) {
-                additionalFilters.put(HIERARCHY_NODE_ID, nodeIds);
+              if (userIds != null) {
+                additionalFilters.put(USER_ID, narrowToRequestedUser(ctx, userIds));
               }
               return organizationService
                   .getHierarchyNodesByOrganizationIds(List.of(orgId))
@@ -148,12 +156,29 @@ public class OrganizationUserHandler {
                   .map(departments -> Map.entry(additionalFilters, departments));
             })
         .onSuccess(
-            entry -> listOrganisationUsers(ctx, allowedFilters, entry.getKey(), entry.getValue()))
+            entry ->
+                listOrganisationUsers(
+                    ctx, orgId, allowedFilters, entry.getKey(), entry.getValue()))
         .onFailure(ctx::fail);
+  }
+
+  /**
+   * The department's members, further narrowed by a {@code ?userId=} filter -- the department
+   * filter overrides the user_id column, so the requested user is applied here. Never empty: an
+   * empty list filter is dropped by the query builder and would widen the listing.
+   */
+  static List<String> narrowToRequestedUser(RoutingContext ctx, List<String> userIds) {
+    String requested = ctx.queryParams().get("userId");
+    List<String> ids =
+        requested == null || requested.isBlank()
+            ? userIds
+            : userIds.stream().filter(id -> id.equals(requested.trim())).toList();
+    return ids.isEmpty() ? List.of(DeptAdminScope.NO_DEPARTMENT) : ids;
   }
 
   private void listOrganisationUsers(
       RoutingContext ctx,
+      UUID orgId,
       Map<String, String> allowedFilters,
       Map<String, Object> additionalFilters,
       DepartmentPaths departments) {
@@ -178,11 +203,24 @@ public class OrganizationUserHandler {
         .getOrganizationUsers(request)
         .compose(
             res ->
-                userService
-                    .enrichWithUserRoles(
-                        res.data(),
-                        OrganizationUser::userId,
-                        user -> toJsonWithDepartments(user, departments))
+                organizationService
+                    .getDepartmentsOfUsers(
+                        orgId, res.data().stream().map(OrganizationUser::userId).toList())
+                    .compose(
+                        memberships -> {
+                          Map<UUID, List<OrganizationUserDepartment>> byUser =
+                              memberships.stream()
+                                  .collect(
+                                      Collectors.groupingBy(OrganizationUserDepartment::userId));
+                          return userService.enrichWithUserRoles(
+                              res.data(),
+                              OrganizationUser::userId,
+                              user ->
+                                  toJsonWithDepartments(
+                                      user,
+                                      byUser.getOrDefault(user.userId(), List.of()),
+                                      departments));
+                        })
                     .map(enriched -> Map.entry(enriched, res.paginationInfo())))
         .onSuccess(
             entry -> {
@@ -196,17 +234,26 @@ public class OrganizationUserHandler {
         .onFailure(ctx::fail);
   }
 
-  /** The member plus {@code "department"} and, for a dept_admin, {@code "adminOfDepartment"}. */
-  static JsonObject toJsonWithDepartments(OrganizationUser user, DepartmentPaths departments) {
-    JsonObject json = departments.addTo(user.toJson(), user.hierarchyNodeId());
-    JsonObject adminOf = departments.describe(user.adminOfNodeId());
-    if (adminOf != null) {
-      json.put(ADMIN_OF_DEPARTMENT, adminOf);
+  /**
+   * The member plus {@code "departments"}: every department they belong to, described as in
+   * {@link DepartmentPaths#describe} with their {@code "role"} in it (member or dept_admin).
+   * Empty for an org-level member who belongs to no department.
+   */
+  static JsonObject toJsonWithDepartments(
+      OrganizationUser user,
+      List<OrganizationUserDepartment> memberships,
+      DepartmentPaths departments) {
+    JsonArray list = new JsonArray();
+    for (OrganizationUserDepartment membership : memberships) {
+      JsonObject department = departments.describe(membership.nodeId());
+      if (department != null) {
+        list.add(department.put("role", membership.role().getRoleName()));
+      }
     }
-    return json;
+    return user.toJson().put(DEPARTMENTS, list);
   }
 
-  static final String ADMIN_OF_DEPARTMENT = "adminOfDepartment";
+  static final String DEPARTMENTS = "departments";
 
   public void updateOrganisationUserRole(RoutingContext ctx) {
 
@@ -357,35 +404,33 @@ public class OrganizationUserHandler {
   }
 
   /**
-   * For a dept_admin caller, the target's membership if they belong to a department in the
-   * caller's subtree (fails otherwise). For any other caller, succeeds with null and checks
-   * nothing -- the existing org-level behaviour.
+   * For a dept_admin caller, the target's department memberships if they belong to a department
+   * in one of the caller's subtrees (fails otherwise). For any other caller, succeeds with null
+   * and checks nothing -- the existing org-level behaviour.
    */
-  private Future<OrganizationUser> requireMemberInDeptScope(
+  private Future<List<OrganizationUserDepartment>> requireMemberInDeptScope(
       DeptAdminScope deptAdminScope, UUID targetUserId) {
     if (deptAdminScope == null) {
       return Future.succeededFuture(null);
     }
 
     return organizationService
-        .getOrganisationUserByUserId(targetUserId)
-        .recover(err -> Future.failedFuture(new DxNotFoundException("Organisation User Not Found")))
+        .getUserDepartments(deptAdminScope.organizationId(), targetUserId)
         .compose(
-            target -> {
-              if (!target.organizationId().equals(deptAdminScope.organizationId())
-                  || !deptAdminScope.covers(target.hierarchyNodeId())) {
+            memberships -> {
+              if (memberships.stream().noneMatch(m -> deptAdminScope.covers(m.nodeId()))) {
                 return Future.failedFuture(
                     new DxForbiddenException(
                         "User is not a member of a department you administer"));
               }
-              return Future.succeededFuture(target);
+              return Future.succeededFuture(memberships);
             });
   }
 
   /**
    * Like {@link #requireMemberInDeptScope}, but for changes to the target's membership: a
-   * dept_admin may not act on themself, the org_admin, or the admin of their own or a higher
-   * department -- only on members and the admins of strictly lower departments.
+   * dept_admin may not act on themself, the org_admin, or the admin of a department they do not
+   * administer from above -- only on members and the admins of strictly lower departments.
    */
   private Future<Void> requireManageableByDeptAdmin(
       DeptAdminScope deptAdminScope, UUID targetUserId) {
@@ -398,15 +443,97 @@ public class OrganizationUserHandler {
           new DxForbiddenException("A department admin cannot change their own membership"));
     }
 
-    return requireMemberInDeptScope(deptAdminScope, targetUserId)
+    return organizationService
+        .getOrganisationUserByUserId(targetUserId)
+        .recover(err -> Future.failedFuture(new DxNotFoundException("Organisation User Not Found")))
         .compose(
             target -> {
+              if (!target.organizationId().equals(deptAdminScope.organizationId())) {
+                return Future.failedFuture(
+                    new DxForbiddenException(
+                        "User is not a member of a department you administer"));
+              }
               if (target.role() == Role.ADMIN) {
                 return Future.failedFuture(
                     new DxForbiddenException("Cannot change the organisation admin"));
               }
-              if (target.role() == Role.DEPT_ADMIN
-                  && !deptAdminScope.coversStrictly(target.adminOfNodeId())) {
+              return requireMemberInDeptScope(deptAdminScope, targetUserId);
+            })
+        .compose(
+            memberships -> {
+              boolean administersOutsideReach =
+                  memberships.stream()
+                      .anyMatch(
+                          m -> m.isDeptAdmin() && !deptAdminScope.coversStrictly(m.nodeId()));
+              if (administersOutsideReach) {
+                return Future.failedFuture(
+                    new DxForbiddenException(
+                        "Cannot change the admin of your own or a higher department"));
+              }
+              return Future.succeededFuture();
+            });
+  }
+
+  /**
+   * Removes a member from one department (their admin role there included); their other
+   * departments and their organisation membership are kept. A dept_admin may remove members of
+   * departments in their subtrees, and the admin of a department strictly below one they
+   * administer -- never themself.
+   */
+  public void removeUserFromDepartment(RoutingContext ctx) {
+    UUID orgId = RequestHelper.getPathParamAsUUID(ctx, "id");
+    UUID userId = RequestHelper.getPathParamAsUUID(ctx, "user_id");
+    UUID departmentId = RequestHelper.getPathParamAsUUID(ctx, "department_id");
+
+    DxUser dxUser = RoutingContextHelper.fromPrincipal(ctx);
+    if (!orgId.toString().equals(dxUser.organisationId())) {
+      ctx.fail(
+          new DxForbiddenException("The org id of the user and the path parameter are not same"));
+      return;
+    }
+
+    DeptAdminScope deptAdminScope = DeptAdminAccessHandler.scopeOf(ctx);
+
+    requireCanRemoveFromDepartment(deptAdminScope, userId, departmentId)
+        .compose(v -> organizationService.removeFromDepartment(orgId, userId, departmentId))
+        .onSuccess(
+            v -> {
+              UserActivityAuditLogBuilder auditLogBuilder =
+                  OrganizationAuditHelper.buildOrganisationAudit(
+                      ctx,
+                      new JsonObject()
+                          .put(ID, userId.toString())
+                          .put("departmentId", departmentId.toString()),
+                      OrganisationAuditOperation.REMOVE_FROM_DEPARTMENT);
+              CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
+
+              ResponseBuilder.sendSuccess(
+                  ctx, "User removed from the department successfully", urnGenerator);
+            })
+        .onFailure(ctx::fail);
+  }
+
+  private Future<Void> requireCanRemoveFromDepartment(
+      DeptAdminScope deptAdminScope, UUID targetUserId, UUID departmentId) {
+    if (deptAdminScope == null) {
+      return Future.succeededFuture();
+    }
+    if (deptAdminScope.userId().equals(targetUserId)) {
+      return Future.failedFuture(
+          new DxForbiddenException("A department admin cannot change their own membership"));
+    }
+    if (!deptAdminScope.covers(departmentId)) {
+      return Future.failedFuture(
+          new DxForbiddenException("Department is outside the departments you administer"));
+    }
+    return organizationService
+        .getUserDepartments(deptAdminScope.organizationId(), targetUserId)
+        .compose(
+            memberships -> {
+              boolean adminOfIt =
+                  memberships.stream()
+                      .anyMatch(m -> m.nodeId().equals(departmentId) && m.isDeptAdmin());
+              if (adminOfIt && !deptAdminScope.coversStrictly(departmentId)) {
                 return Future.failedFuture(
                     new DxForbiddenException(
                         "Cannot change the admin of your own or a higher department"));

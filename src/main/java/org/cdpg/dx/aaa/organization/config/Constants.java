@@ -24,8 +24,9 @@ public final class Constants {
   public static final String OFFICIAL_EMAIL = "official_email";
   public static final String ORGANIZATION_HIERARCHY_NODE_TABLE = "organization_hierarchy_nodes";
 
-  public static final String HIERARCHY_NODE_ID = "hierarchy_node_id";
-  public static final String ADMIN_OF_NODE_ID = "admin_of_node_id";
+  // organization_user_departments: one row per (member, department).
+  public static final String ORG_USER_DEPARTMENT_ID = "id";
+  public static final String NODE_ID = "node_id";
   public static final String REQUESTED_NODE_ID = "requested_node_id";
   public static final String REQUESTED_ROLE = "requested_role";
   public static final String ADDITIONAL_INFO = "additional_info";
@@ -149,6 +150,21 @@ public final class Constants {
     Map.entry("delegatorId","delegatorId")
   );
 
+  public static final Map<String, String> ALLOWED_FILTER_MAP_FOR_MEMBERSHIP_REQUESTS = Map.of(
+    "status", STATUS,
+    "userId", USER_ID,
+    "departmentRole", REQUESTED_ROLE
+  );
+
+  public static final Map<String, String> API_TO_DB_MEMBERSHIP_REQUESTS = Map.ofEntries(
+    Map.entry("userId", USER_ID),
+    Map.entry("status", STATUS),
+    Map.entry("departmentId", REQUESTED_NODE_ID),
+    Map.entry("departmentRole", REQUESTED_ROLE),
+    Map.entry("createdAt", CREATED_AT),
+    Map.entry("updatedAt", UPDATED_AT)
+  );
+
   public static final Map<String, String> ALLOWED_FILTER_MAP_FOR_ORG_USERS = Map.of(
     "organizationId", ORGANIZATION_ID,
     "userId", USER_ID,
@@ -260,5 +276,6 @@ public final class Constants {
   public static final String ORG_HIERARCHY_DEFINITION_REQUEST_TABLE =
       "organization_hierarchy_definition_requests";
 
-  public static final String DEPT_ADMIN_REQUEST_TABLE = "dept_admin_requests";
+  public static final String ORG_USER_DEPARTMENT_TABLE = "organization_user_departments";
+  public static final String DEPARTMENT_MEMBERSHIP_REQUEST_TABLE = "department_membership_requests";
 }
