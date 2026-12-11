@@ -45,6 +45,8 @@
     "vocContext": "https://voc.<domain>/"
   },
   "databrokerOptions": {
+    "adaptorMetricsInternalQueue": "adaptor-metrics-internal",
+    "adaptorMetricsProdQueue": "adaptor-metrics-prod",
     "automaticRecoveryEnabled": "true",
     "brokerAmqpIp": "<domain>",
     "brokerAmqpPort": 24567,
@@ -61,7 +63,6 @@
     "portSsl": true,
     "prodVhost": "<TENANTPREFIX>",
     "publishExchange": "rpc-adapter-requests",
-    "adaptorMetricsQueue": "adaptor-metrics",
     "requestedChannelMax": 5,
     "requestedHeartbeat": 60
   },

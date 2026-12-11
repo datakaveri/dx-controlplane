@@ -34,7 +34,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @DisplayName("IngestionService Tests")
 class IngestionServiceTest {
 
-  private static final String METRICS_QUEUE = "adaptor-metrics";
+  private static final String METRICS_QUEUE = "adaptor-metrics-prod";
 
   @Mock private DataBrokerService dataBrokerService;
 

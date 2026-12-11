@@ -15,13 +15,13 @@ public class ConnectorServiceImpl implements ConnectorService {
   private static final Logger LOGGER = LogManager.getLogger(ConnectorServiceImpl.class);
   private final DataBrokerService dataBrokerService;
   private final String publishEx;
-  private final String adaptorMetricsQueue;
+  private final String adaptorMetricsInternalQueue;
 
   public ConnectorServiceImpl(
-      DataBrokerService dataBrokerService, String publishEx, String adaptorMetricsQueue) {
+      DataBrokerService dataBrokerService, String publishEx, String adaptorMetricsInternalQueue) {
     this.dataBrokerService = dataBrokerService;
     this.publishEx = publishEx;
-    this.adaptorMetricsQueue = adaptorMetricsQueue;
+    this.adaptorMetricsInternalQueue = adaptorMetricsInternalQueue;
   }
 
   @Override
@@ -104,7 +104,8 @@ public class ConnectorServiceImpl implements ConnectorService {
 
   /**
    * Creates the gateway metrics exchange in the internal vhost (the same vhost the gateway adaptor
-   * already connects to), binds it to the adaptor metrics queue and lets the user publish on it.
+   * already connects to), binds it to the internal-vhost adaptor metrics queue and lets the user
+   * publish on it.
    */
   private Future<Void> createMetricsExchange(String userId, String assetId) {
     String metricsExchange = AdaptorMetrics.gatewayExchange(assetId);
@@ -115,19 +116,21 @@ public class ConnectorServiceImpl implements ConnectorService {
               LOGGER.info("Metrics exchange {} created", metricsExchange);
               return dataBrokerService.queueBinding(
                   metricsExchange,
-                  adaptorMetricsQueue,
+                  adaptorMetricsInternalQueue,
                   AdaptorMetrics.routingKey(assetId),
                   Vhosts.IUDX_INTERNAL);
             })
         .compose(
             bound -> {
-              LOGGER.info("Metrics exchange bound to {}", adaptorMetricsQueue);
+              LOGGER.info("Metrics exchange bound to {}", adaptorMetricsInternalQueue);
               return dataBrokerService.updatePermission(
                   userId, metricsExchange, PermissionOpType.ADD_WRITE, Vhosts.IUDX_INTERNAL);
             });
   }
 
-  /** Deleting the exchange also removes its binding to the adaptor metrics queue. */
+  /**
+   * Deleting the exchange also removes its binding to the internal-vhost adaptor metrics queue.
+   */
   private Future<Void> deleteMetricsExchange(String userId, String assetId) {
     String metricsExchange = AdaptorMetrics.gatewayExchange(assetId);
     return dataBrokerService
