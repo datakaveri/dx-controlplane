@@ -100,7 +100,9 @@
     "automaticRecoveryEnabled": "true",
     "brokerAmqpIp": "127.0.0.1",
     "brokerAmqpPort": 5672,
-    "publishExchange": "rpc-adapter-requests"
+    "publishExchange": "rpc-adapter-requests",
+    "adaptorMetricsProdQueue": "adaptor-metrics-prod",
+    "adaptorMetricsInternalQueue": "adaptor-metrics-internal"
   },
   "auditOptions": {
     "auditingExchange": "auditing",

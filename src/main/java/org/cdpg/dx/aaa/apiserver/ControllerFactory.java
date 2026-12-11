@@ -41,6 +41,7 @@ import org.cdpg.dx.aaa.delegationReport.controller.DelegationReportController;
 import org.cdpg.dx.aaa.delegationReport.factory.DelegationReportControllerFactory;
 import org.cdpg.dx.aaa.ingestion.service.IngestionService;
 import org.cdpg.dx.aaa.ingestion.service.IngestionServiceImpl;
+import org.cdpg.dx.aaa.ingestion.util.AdaptorMetrics;
 import org.cdpg.dx.aaa.interaction.v2.factory.UserInteractionV2controllerFactory;
 import org.cdpg.dx.aaa.item.controller.ItemController;
 import org.cdpg.dx.aaa.item.factory.ItemControllerFactory;
@@ -112,10 +113,17 @@ public class ControllerFactory {
         new OrgOwnershipValidator(shared.organizationService());
 
     // ── Messaging services ──
-    IngestionService ingestionService = new IngestionServiceImpl(infra.dataBrokerService());
+    String adaptorMetricsProdQueue =
+        config.getString(AdaptorMetrics.PROD_QUEUE_CONFIG_KEY, AdaptorMetrics.DEFAULT_PROD_QUEUE);
+    String adaptorMetricsInternalQueue =
+        config.getString(
+            AdaptorMetrics.INTERNAL_QUEUE_CONFIG_KEY, AdaptorMetrics.DEFAULT_INTERNAL_QUEUE);
+    IngestionService ingestionService =
+        new IngestionServiceImpl(infra.dataBrokerService(), adaptorMetricsProdQueue);
     String publishExchange = config.getString("publishExchange");
     ConnectorService connectorService =
-        new ConnectorServiceImpl(infra.dataBrokerService(), publishExchange);
+        new ConnectorServiceImpl(
+            infra.dataBrokerService(), publishExchange, adaptorMetricsInternalQueue);
 
     // ── Controllers ──
     List<ApiController> controllers = new ArrayList<>();

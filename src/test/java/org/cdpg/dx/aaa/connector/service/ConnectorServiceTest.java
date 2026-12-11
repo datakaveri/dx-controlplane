@@ -5,6 +5,7 @@ import static org.cdpg.dx.testutil.VertxFutureAssert.assertFutureFailure;
 import static org.cdpg.dx.testutil.VertxFutureAssert.assertFutureSuccess;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -13,6 +14,7 @@ import io.vertx.core.Future;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
 import org.cdpg.dx.common.exception.DxBadRequestException;
+import org.cdpg.dx.databroker.model.RegisterExchangeModel;
 import org.cdpg.dx.databroker.model.RegisterQueueModel;
 import org.cdpg.dx.databroker.service.DataBrokerService;
 import org.cdpg.dx.databroker.util.PermissionOpType;
@@ -32,6 +34,9 @@ class ConnectorServiceTest {
   private static final String PUBLISH_EX = "test-exchange";
   private static final String USER_ID = "test-user-id";
   private static final String ASSET_ID = "test-asset-id";
+  private static final String METRICS_QUEUE = "adaptor-metrics-internal";
+  private static final String METRICS_EX = ASSET_ID;
+  private static final String METRICS_KEY = ASSET_ID + "/metrics";
 
   @Mock private DataBrokerService dataBrokerService;
 
@@ -39,7 +44,25 @@ class ConnectorServiceTest {
 
   @BeforeEach
   void setUp() {
-    connectorService = new ConnectorServiceImpl(dataBrokerService, PUBLISH_EX);
+    connectorService = new ConnectorServiceImpl(dataBrokerService, PUBLISH_EX, METRICS_QUEUE);
+  }
+
+  private void stubConnectorQueueSteps(RegisterQueueModel queueModel) {
+    when(dataBrokerService.registerQueue(USER_ID, ASSET_ID, Vhosts.IUDX_INTERNAL))
+        .thenReturn(Future.succeededFuture(queueModel));
+    when(dataBrokerService.queueBinding(PUBLISH_EX, ASSET_ID, ASSET_ID, Vhosts.IUDX_INTERNAL))
+        .thenReturn(Future.succeededFuture());
+    when(dataBrokerService.updatePermission(
+            USER_ID, ASSET_ID, PermissionOpType.ADD_READ, Vhosts.IUDX_INTERNAL))
+        .thenReturn(Future.succeededFuture());
+    when(dataBrokerService.updatePermission(
+            USER_ID, "amq.default", PermissionOpType.ADD_WRITE, Vhosts.IUDX_INTERNAL))
+        .thenReturn(Future.succeededFuture());
+  }
+
+  private RegisterExchangeModel buildMetricsExchangeModel() {
+    return new RegisterExchangeModel(
+        USER_ID, "test-api-key", METRICS_EX, "localhost", 5672, "internalVhost");
   }
 
   private RegisterQueueModel buildQueueModel() {
@@ -66,6 +89,14 @@ class ConnectorServiceTest {
       when(dataBrokerService.updatePermission(
               USER_ID, "amq.default", PermissionOpType.ADD_WRITE, Vhosts.IUDX_INTERNAL))
           .thenReturn(Future.succeededFuture());
+      when(dataBrokerService.registerExchange(USER_ID, METRICS_EX, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.succeededFuture(buildMetricsExchangeModel()));
+      when(dataBrokerService.queueBinding(
+              METRICS_EX, METRICS_QUEUE, METRICS_KEY, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.succeededFuture());
+      when(dataBrokerService.updatePermission(
+              USER_ID, METRICS_EX, PermissionOpType.ADD_WRITE, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.succeededFuture());
 
       Future<RegisterQueueModel> future = connectorService.createConnector(USER_ID, ASSET_ID);
 
@@ -89,6 +120,16 @@ class ConnectorServiceTest {
             verify(dataBrokerService)
                 .updatePermission(
                     USER_ID, "amq.default", PermissionOpType.ADD_WRITE, Vhosts.IUDX_INTERNAL);
+            verify(dataBrokerService)
+                .registerExchange(USER_ID, METRICS_EX, Vhosts.IUDX_INTERNAL);
+            verify(dataBrokerService)
+                .queueBinding(METRICS_EX, METRICS_QUEUE, METRICS_KEY, Vhosts.IUDX_INTERNAL);
+            verify(dataBrokerService)
+                .updatePermission(
+                    USER_ID, METRICS_EX, PermissionOpType.ADD_WRITE, Vhosts.IUDX_INTERNAL);
+            // Nothing is ever granted in the prod vhost for a gateway connector.
+            verify(dataBrokerService, never())
+                .updatePermission(any(), any(), any(), eq(Vhosts.IUDX_PROD));
           });
     }
 
@@ -264,6 +305,60 @@ class ConnectorServiceTest {
             assertThat(err.getMessage()).isEqualTo("Write permission update failed");
           });
     }
+
+    @Test
+    @DisplayName("should fail when metrics exchange creation fails")
+    void createConnector_metricsExchangeFailure(VertxTestContext ctx) {
+      stubConnectorQueueSteps(buildQueueModel());
+      when(dataBrokerService.registerExchange(USER_ID, METRICS_EX, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.failedFuture(new RuntimeException("Metrics exchange failed")));
+
+      Future<RegisterQueueModel> future = connectorService.createConnector(USER_ID, ASSET_ID);
+
+      assertFutureFailure(
+          future,
+          ctx,
+          err -> assertThat(err.getMessage()).isEqualTo("Metrics exchange failed"));
+    }
+
+    @Test
+    @DisplayName("should fail when metrics queue binding fails")
+    void createConnector_metricsBindingFailure(VertxTestContext ctx) {
+      stubConnectorQueueSteps(buildQueueModel());
+      when(dataBrokerService.registerExchange(USER_ID, METRICS_EX, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.succeededFuture(buildMetricsExchangeModel()));
+      when(dataBrokerService.queueBinding(
+              METRICS_EX, METRICS_QUEUE, METRICS_KEY, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.failedFuture(new RuntimeException("Metrics binding failed")));
+
+      Future<RegisterQueueModel> future = connectorService.createConnector(USER_ID, ASSET_ID);
+
+      assertFutureFailure(
+          future,
+          ctx,
+          err -> assertThat(err.getMessage()).isEqualTo("Metrics binding failed"));
+    }
+
+    @Test
+    @DisplayName("should fail when metrics exchange write permission fails")
+    void createConnector_metricsPermissionFailure(VertxTestContext ctx) {
+      stubConnectorQueueSteps(buildQueueModel());
+      when(dataBrokerService.registerExchange(USER_ID, METRICS_EX, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.succeededFuture(buildMetricsExchangeModel()));
+      when(dataBrokerService.queueBinding(
+              METRICS_EX, METRICS_QUEUE, METRICS_KEY, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.succeededFuture());
+      when(dataBrokerService.updatePermission(
+              USER_ID, METRICS_EX, PermissionOpType.ADD_WRITE, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.failedFuture(new RuntimeException("Metrics permission failed")));
+
+      Future<RegisterQueueModel> future = connectorService.createConnector(USER_ID, ASSET_ID);
+
+      assertFutureFailure(
+          future,
+          ctx,
+          err -> assertThat(err.getMessage()).isEqualTo("Metrics permission failed"));
+    }
   }
 
   @Nested
@@ -278,6 +373,11 @@ class ConnectorServiceTest {
       when(dataBrokerService.updatePermission(
               USER_ID, ASSET_ID, PermissionOpType.DELETE_READ, Vhosts.IUDX_INTERNAL))
           .thenReturn(Future.succeededFuture());
+      when(dataBrokerService.deleteExchange(METRICS_EX, USER_ID, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.succeededFuture());
+      when(dataBrokerService.updatePermission(
+              USER_ID, METRICS_EX, PermissionOpType.DELETE_WRITE, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.succeededFuture());
 
       Future<Void> future = connectorService.deleteConnector(USER_ID, ASSET_ID);
 
@@ -290,7 +390,30 @@ class ConnectorServiceTest {
             verify(dataBrokerService)
                 .updatePermission(
                     USER_ID, ASSET_ID, PermissionOpType.DELETE_READ, Vhosts.IUDX_INTERNAL);
+            verify(dataBrokerService).deleteExchange(METRICS_EX, USER_ID, Vhosts.IUDX_INTERNAL);
+            verify(dataBrokerService)
+                .updatePermission(
+                    USER_ID, METRICS_EX, PermissionOpType.DELETE_WRITE, Vhosts.IUDX_INTERNAL);
           });
+    }
+
+    @Test
+    @DisplayName("should fail when metrics exchange deletion fails")
+    void deleteConnector_metricsExchangeDeletionFailure(VertxTestContext ctx) {
+      when(dataBrokerService.deleteQueue(ASSET_ID, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.succeededFuture());
+      when(dataBrokerService.updatePermission(
+              USER_ID, ASSET_ID, PermissionOpType.DELETE_READ, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.succeededFuture());
+      when(dataBrokerService.deleteExchange(METRICS_EX, USER_ID, Vhosts.IUDX_INTERNAL))
+          .thenReturn(Future.failedFuture(new RuntimeException("Metrics exchange delete failed")));
+
+      Future<Void> future = connectorService.deleteConnector(USER_ID, ASSET_ID);
+
+      assertFutureFailure(
+          future,
+          ctx,
+          err -> assertThat(err.getMessage()).isEqualTo("Metrics exchange delete failed"));
     }
 
     @Test
