@@ -59,7 +59,7 @@
       }
     },
     {
-      "name": "adaptor-metrics",
+      "name": "adaptor-metrics-prod",
       "vhost": "/prod",
       "durable": true,
       "auto_delete": false,
@@ -70,7 +70,7 @@
       }
     },
     {
-      "name": "adaptor-metrics",
+      "name": "adaptor-metrics-internal",
       "vhost": "/internal",
       "durable": true,
       "auto_delete": false,
