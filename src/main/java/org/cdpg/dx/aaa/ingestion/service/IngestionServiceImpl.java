@@ -20,11 +20,11 @@ import org.cdpg.dx.databroker.util.Vhosts;
 public class IngestionServiceImpl implements IngestionService {
   private static final Logger LOGGER = LogManager.getLogger(IngestionServiceImpl.class);
   private final DataBrokerService dataBroker;
-  private final String adaptorMetricsQueue;
+  private final String adaptorMetricsProdQueue;
 
-  public IngestionServiceImpl(DataBrokerService dataBroker, String adaptorMetricsQueue) {
+  public IngestionServiceImpl(DataBrokerService dataBroker, String adaptorMetricsProdQueue) {
     this.dataBroker = dataBroker;
-    this.adaptorMetricsQueue = adaptorMetricsQueue;
+    this.adaptorMetricsProdQueue = adaptorMetricsProdQueue;
   }
 
   @Override
@@ -55,12 +55,12 @@ public class IngestionServiceImpl implements IngestionService {
             })
         .compose(
             meta -> {
-              LOGGER.debug("Database queue bound. Binding to adaptor metrics queue...");
+              LOGGER.debug("Database queue bound. Binding to {}...", adaptorMetricsProdQueue);
               // Same exchange, so the existing write permission already covers metrics.
               return dataBroker
                   .queueBinding(
                       assetId,
-                      adaptorMetricsQueue,
+                      adaptorMetricsProdQueue,
                       AdaptorMetrics.routingKey(assetId),
                       Vhosts.IUDX_PROD)
                   .map(v -> meta);

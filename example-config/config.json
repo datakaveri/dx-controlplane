@@ -45,7 +45,8 @@
     "vocContext": "https://voc.<domain>/"
   },
   "databrokerOptions": {
-    "adaptorMetricsQueue": "adaptor-metrics",
+    "adaptorMetricsInternalQueue": "adaptor-metrics-internal",
+    "adaptorMetricsProdQueue": "adaptor-metrics-prod",
     "automaticRecoveryEnabled": "true",
     "brokerAmqpIp": "<domain>",
     "brokerAmqpPort": 24567,

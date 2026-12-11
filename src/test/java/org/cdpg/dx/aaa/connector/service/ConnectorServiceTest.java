@@ -34,7 +34,7 @@ class ConnectorServiceTest {
   private static final String PUBLISH_EX = "test-exchange";
   private static final String USER_ID = "test-user-id";
   private static final String ASSET_ID = "test-asset-id";
-  private static final String METRICS_QUEUE = "adaptor-metrics";
+  private static final String METRICS_QUEUE = "adaptor-metrics-internal";
   private static final String METRICS_EX = ASSET_ID;
   private static final String METRICS_KEY = ASSET_ID + "/metrics";
 

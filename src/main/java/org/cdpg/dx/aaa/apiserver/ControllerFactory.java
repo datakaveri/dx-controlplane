@@ -113,13 +113,17 @@ public class ControllerFactory {
         new OrgOwnershipValidator(shared.organizationService());
 
     // ── Messaging services ──
-    String adaptorMetricsQueue =
-        config.getString(AdaptorMetrics.CONFIG_KEY, AdaptorMetrics.DEFAULT_QUEUE);
+    String adaptorMetricsProdQueue =
+        config.getString(AdaptorMetrics.PROD_QUEUE_CONFIG_KEY, AdaptorMetrics.DEFAULT_PROD_QUEUE);
+    String adaptorMetricsInternalQueue =
+        config.getString(
+            AdaptorMetrics.INTERNAL_QUEUE_CONFIG_KEY, AdaptorMetrics.DEFAULT_INTERNAL_QUEUE);
     IngestionService ingestionService =
-        new IngestionServiceImpl(infra.dataBrokerService(), adaptorMetricsQueue);
+        new IngestionServiceImpl(infra.dataBrokerService(), adaptorMetricsProdQueue);
     String publishExchange = config.getString("publishExchange");
     ConnectorService connectorService =
-        new ConnectorServiceImpl(infra.dataBrokerService(), publishExchange, adaptorMetricsQueue);
+        new ConnectorServiceImpl(
+            infra.dataBrokerService(), publishExchange, adaptorMetricsInternalQueue);
 
     // ── Controllers ──
     List<ApiController> controllers = new ArrayList<>();
