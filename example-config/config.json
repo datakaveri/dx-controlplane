@@ -246,7 +246,7 @@
     "databaseUserName": "<tenantPrefix>_controlplane_user",
     "poolSize": 25
   },
-  "version": 5,
+  "version": 6,
   "zookeepers": [
     "zookeeper-client.zookeeper.svc.cluster.local"
   ]
