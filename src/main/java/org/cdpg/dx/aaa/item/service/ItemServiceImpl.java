@@ -199,7 +199,7 @@ public class ItemServiceImpl implements ItemService {
           String ownerUserId = source.getString(PROVIDER_USER_ID);
           String itemOrganizationId = source.getString(ORGANIZATION_ID);
           if (accessPolicy.equalsIgnoreCase(PRIVATE)) {
-            return getResponseWhenResourceIsPrivate(
+            return getPrivateItemWithAccessChecks(
                 ownerUserId, itemOrganizationId, request, elasticResponse, totalHits);
           } else if (accessPolicy.equalsIgnoreCase(RESTRICTED)
               || accessPolicy.equalsIgnoreCase(PII)) {
@@ -285,17 +285,86 @@ public class ItemServiceImpl implements ItemService {
             });
   }
 
+  /**
+   * Data-access view of a PRIVATE item (tokens, delegation checks). Owner and asset admins get
+   * direct access as before. Any other caller must have the item shared with them, directly or
+   * via their organisation, and is then held to the same rules as a RESTRICTED item: an approved
+   * policy (or matching access rule) is required. Sharing alone only grants visibility.
+   */
+  private Future<ResponseModel> getPrivateItemWithAccessChecks(
+      String ownerUserId,
+      String itemOrganizationId,
+      GetItemRequest request,
+      ElasticsearchResponse response,
+      int totalHits) {
+    String subId = request.getSubId();
+    if (subId == null
+        || subId.isEmpty()
+        || ownershipCheck(
+            ownerUserId,
+            subId,
+            request.getScopes(),
+            itemOrganizationId,
+            request.getOrganizationId())) {
+      // missing token -> 401, owner/admin -> 200 with access flags
+      return getResponseWhenResourceIsPrivate(
+          ownerUserId, itemOrganizationId, request, response, totalHits);
+    }
+
+    return resolveCallerOrganizationId(request)
+        .compose(orgId -> isSharedWith(request.getItemId(), subId, orgId))
+        .compose(
+            shared -> {
+              if (!shared) {
+                LOGGER.warn(
+                    "PRIVATE item {} is neither owned by, administered by, nor shared with {}",
+                    request.getItemId(),
+                    subId);
+                return Future.failedFuture(
+                    new DxForbiddenException("User doesn't have access to this item"));
+              }
+              LOGGER.debug(
+                  "PRIVATE item {} shared with {}; applying policy checks",
+                  request.getItemId(),
+                  subId);
+              return getResponseWhenResourceIsRestricted(
+                  ownerUserId, itemOrganizationId, request, totalHits, response);
+            });
+  }
+
+  /**
+   * The caller's organisation for share lookups: taken from the request when set, otherwise
+   * looked up from Keycloak. Kept local to the share check so it never widens the org-admin
+   * scope check, which still only uses what the caller put on the request.
+   */
+  private Future<String> resolveCallerOrganizationId(GetItemRequest request) {
+    String orgId = request.getOrganizationId();
+    if (orgId != null && !orgId.isBlank()) {
+      return Future.succeededFuture(orgId);
+    }
+    UUID userId;
+    try {
+      userId = UUID.fromString(request.getSubId());
+    } catch (IllegalArgumentException e) {
+      return Future.succeededFuture(null);
+    }
+    return keycloakUserService.getUserById(userId).map(DxUser::organisationId);
+  }
+
   private Future<Boolean> isSharedWithCaller(GetItemRequest request) {
+    return isSharedWith(request.getItemId(), request.getSubId(), request.getOrganizationId());
+  }
+
+  private Future<Boolean> isSharedWith(String itemIdStr, String subId, String orgId) {
     UUID itemId;
     UUID userId;
     try {
-      itemId = UUID.fromString(request.getItemId());
-      userId = UUID.fromString(request.getSubId());
+      itemId = UUID.fromString(itemIdStr);
+      userId = UUID.fromString(subId);
     } catch (IllegalArgumentException e) {
       return Future.succeededFuture(false);
     }
 
-    String orgId = request.getOrganizationId();
     return visibilityDao
         .hasActiveUserShare(itemId, userId)
         .compose(
