@@ -39,6 +39,7 @@ import org.cdpg.dx.common.exception.DxForbiddenNoAccessException;
 import org.cdpg.dx.common.exception.DxNotFoundException;
 import org.cdpg.dx.common.exception.DxValidationException;
 import org.cdpg.dx.common.model.DxUser;
+import org.mockito.ArgumentCaptor;
 import org.cdpg.dx.common.model.RequestType;
 import org.cdpg.dx.common.request.PaginatedRequest;
 import org.cdpg.dx.common.util.PaginationInfo;
@@ -229,6 +230,17 @@ class AccessRequestServiceTest {
                             assertThat(result.getStatus()).isEqualTo(Status.PENDING);
                             verify(keycloakUserService).getUserById(consumerId);
                             verify(accessRequestDao).create(any(AccessRequestDto.class));
+
+                            // Item must be fetched as the consumer, with shared access, so
+                            // PRIVATE items shared with the user / their org are visible.
+                            ArgumentCaptor<GetItemRequest> itemReq =
+                                ArgumentCaptor.forClass(GetItemRequest.class);
+                            verify(itemService).getItem(itemReq.capture());
+                            assertThat(itemReq.getValue().getSubId())
+                                .isEqualTo(consumerId.toString());
+                            assertThat(itemReq.getValue().getOrganizationId())
+                                .isEqualTo(fullUser.organisationId());
+                            assertThat(itemReq.getValue().isIncludeSharedAccess()).isTrue();
                             ctx.completeNow();
                           })));
     }
@@ -295,10 +307,11 @@ class AccessRequestServiceTest {
       AccessRequestDto pendingRequest = createPendingAccessRequest();
       when(accessRequestDao.get(requestId)).thenReturn(Future.succeededFuture(pendingRequest));
 
-      // Mock item service for constraint validation
-      ResponseModel itemResponse = createMockItemResponseModel(itemId, providerId);
-      when(itemService.getItem(any(GetItemRequest.class)))
-          .thenReturn(Future.succeededFuture(itemResponse));
+      // Mock item service for constraint validation (trusted read; caller already authorised)
+      JsonObject itemSource =
+          createMockItemResponseModel(itemId, providerId).getElasticsearchResponses().getFirst();
+      when(itemService.getItemSource(itemId.toString()))
+          .thenReturn(Future.succeededFuture(itemSource));
 
       // Mock conflict check: no existing active policy for the consumer/item
       when(policyDao.getMatchingPolicies(itemId, consumerId.toString()))

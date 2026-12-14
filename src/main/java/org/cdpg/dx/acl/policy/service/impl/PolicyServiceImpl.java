@@ -1020,16 +1020,14 @@ public class PolicyServiceImpl implements PolicyService {
 
       if (dto.getItemId() == null) continue;
 
-      GetItemRequest request = new GetItemRequest(dto.getItemId(), "");
-
+      // Display metadata for rows the caller is already authorised to list -- read without
+      // consumer access checks, otherwise PRIVATE items are rejected and never enriched.
       Future<Void> future =
           itemService
-              .getItem(request)
+              .getItemSource(dto.getItemId())
               .onSuccess(
-                  response -> {
-                    if (!response.getElasticsearchResponses().isEmpty()) {
-
-                      JsonObject itemJson = response.getElasticsearchResponses().getFirst();
+                  itemJson -> {
+                    if (itemJson != null && !itemJson.isEmpty()) {
                       Asset asset = parseAndGetAsset(itemJson, dto.getItemId());
 
                       // Override DB values with catalogue values
