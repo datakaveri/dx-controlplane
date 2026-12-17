@@ -139,8 +139,7 @@ tags:
       its Org Admin.
 
       The request may optionally include the organisation's department tree (`departments`). If
-      it does, approving the request also creates the hierarchy -- no separate
-      **Organisation – Hierarchy Definition** step is needed.
+      it does, approving the request also creates the hierarchy.
 
       **Roles:** User (submit, view, withdraw), COS Admin (list, approve/reject)
   - name: Organisation – Management
@@ -150,19 +149,14 @@ tags:
 
       **Roles:** any authenticated user (list, view), COS Admin (update), Org Admin / COS Admin
       (delete)
-  - name: Organisation – Hierarchy Definition
-    description: |
-      **Step 2 (optional).** Turns a flat organisation into a hierarchical one. The Org Admin
-      submits the full department tree in one request; a COS Admin approves it, and the tree is
-      created atomically. The hierarchy can be defined only once.
-
-      Skip this step if the tree was already included in the organisation creation request.
-
-      **Roles:** Org Admin (submit, view), COS Admin (approve/reject)
   - name: Organisation – Departments
     description: |
-      Read-only navigation of an organisation's department tree: all departments, a single
-      department, its children or descendants, and the caller's own department (Dept Admin).
+      **Step 2 (optional).** The Org Admin defines the organisation's department tree, and adds
+      departments to it later, directly and without COS Admin approval. Skip this step if the tree
+      was already included in the organisation creation request.
+
+      Also navigates the tree: all departments, a single department, its children or descendants,
+      and the caller's own department (Dept Admin).
   - name: Organisation – Join Requests
     description: |
       **Step 3.** Users ask to join an organisation (optionally a specific department). In a
@@ -179,11 +173,18 @@ tags:
   - name: Organisation – Department Admins
     description: |
       **Step 4 (hierarchical organisations).** Delegate administration of a department. The
-      Org Admin can assign a member as Dept Admin directly, or a member can request to become
-      admin of their own department, which an ancestor department's admin or the Org Admin
-      approves.
+      Org Admin, or a Dept Admin of a department above it, assigns a member as Dept Admin
+      directly. To ask for the role instead, see **Organisation – Department Membership**.
 
-      **Roles:** Org Admin, Dept Admin, Org Member
+      **Roles:** Org Admin, Dept Admin
+  - name: Organisation – Department Membership
+    description: |
+      Existing members ask to join another department, as a member or as its Dept Admin, and
+      the Org Admin or a relevant Dept Admin approves or rejects the request. Also removes a
+      member from a department.
+
+      **Roles:** Org Member (submit, view own), Org Admin / Dept Admin (list, approve/reject,
+      remove)
   - name: Organisation – Provider Roles
     description: |
       **Step 5.** Organisation members request the `PROVIDER` role so they can publish assets;
@@ -8727,8 +8728,8 @@ paths:
         - `departments` (optional) proposes the organisation's department hierarchy along with
           the request. It is validated on submission (non-empty, no blank names, no duplicate
           names under the same parent) and applied when the COS Admin grants the request. Omit it
-          to create a flat organisation; the hierarchy can still be defined later via a hierarchy
-          definition request.
+          to create a flat organisation; the Org Admin can still add departments later, without
+          approval.
 
         **Log Type:** `USER_ACTION`
       security:
@@ -11761,6 +11762,161 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotFound'
+    post:
+      tags:
+        - Organisation – Departments
+      summary: Add departments to the organisation (Org Admin)
+      operationId: post-auth-v2-organisation-hierarchy-departments
+      description: |
+        Org_admin defines the department tree of their own organisation, or adds to it later.
+        The departments are created immediately; no COS Admin approval is involved.
+
+        - Omit `parentDepartmentId` to add top-level departments (level 1). This is also how a
+          flat organisation gets its first departments.
+        - Set `parentDepartmentId` to an existing department to add departments below it.
+
+        Each department may carry nested `subDepartments`. The whole request is applied
+        atomically.
+
+        **Rules:**
+        - Additions only create new departments. Existing departments keep their parent, level
+          and path, so a department cannot be inserted between two existing levels: if levels 1
+          and 2 exist, the tree can be extended with level 3, 4 and so on, or with further
+          departments beside the existing ones.
+        - Names must be non-blank and unique among siblings, including departments that already
+          exist at the same place.
+        - There is no depth limit in the API; the UI limits trees to 4 levels.
+
+        **Log Type:** `USER_ACTION`
+      security:
+        - authorization: []
+      x-codeSamples:
+        - lang: cURL
+          label: Add departments under an existing department
+          source: |
+            curl --location --request POST 'https://${HOSTNAME}/iudx/v2/auth/organizations/{organization_id}/hierarchy/departments' \
+            --header 'Authorization: Bearer <your-token>' \
+            --header 'Content-Type: application/json' \
+            --data '{
+              "parentDepartmentId": "5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a",
+              "departments": [ { "name": "Audit", "subDepartments": [ { "name": "Internal Audit" } ] } ]
+            }'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - departments
+              properties:
+                departments:
+                  type: array
+                  minItems: 1
+                  description: |
+                    Departments to add, each with optional nested `subDepartments`. No ids are
+                    sent; the server generates them.
+                  items:
+                    $ref: '#/components/schemas/ProposedDepartment'
+                parentDepartmentId:
+                  type: string
+                  format: uuid
+                  description: Existing department to add the departments under. Omit for top-level departments.
+            examples:
+              firstDepartments:
+                summary: 'Flat organisation: define its first departments'
+                value:
+                  departments:
+                    - name: Google
+                      subDepartments:
+                        - name: Engineering
+                    - name: Finance
+              addTopLevel:
+                summary: Add top-level departments
+                value:
+                  departments:
+                    - name: Legal
+                    - name: Human Resources
+              addUnderExisting:
+                summary: Add departments under an existing department (Finance)
+                value:
+                  parentDepartmentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
+                  departments:
+                    - name: Audit
+                      subDepartments:
+                        - name: Internal Audit
+      responses:
+        '201':
+          description: The created departments, parents before children
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    example: urn:dx:controlPlane:success
+                  title:
+                    type: string
+                    example: Success
+                  detail:
+                    type: string
+                    example: Departments added successfully
+                  result:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/OrganizationDepartment'
+              example:
+                type: urn:dx:controlPlane:success
+                title: Success
+                detail: Departments added successfully
+                result:
+                  - id: 7c6e3d1a-9f7b-4a8e-8d4c-3b2a1f0e9d8c
+                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    parentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
+                    name: Audit
+                    level: 2
+                    path: finance.audit
+                    createdAt: '2026-12-17T09:30:00.000000'
+                    updatedAt: '2026-12-17T09:30:00.000000'
+                  - id: 8d7f4e2b-0a8c-4b9f-9e5d-4c3b2a1f0e9d
+                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    parentId: 7c6e3d1a-9f7b-4a8e-8d4c-3b2a1f0e9d8c
+                    name: Internal Audit
+                    level: 3
+                    path: finance.audit.internal_audit
+                    createdAt: '2026-12-17T09:30:00.000000'
+                    updatedAt: '2026-12-17T09:30:00.000000'
+        '400':
+          description: Bad Request - Missing or empty departments, a blank or repeated name, or an invalid id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/generalBadRequest'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+        '403':
+          description: Forbidden - Caller is not the admin of this organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Forbidden'
+        '404':
+          description: Not Found - `parentDepartmentId` is not a department of this organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFound'
+        '409':
+          description: Conflict - A department with the same name already exists at that place
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unAuthorizedAccess'
   /iudx/v2/auth/organizations/{organization_id}/hierarchy/department:
     parameters:
       - name: organization_id
@@ -12116,587 +12272,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotFound'
-  /iudx/v2/auth/admin/organisations/department-requests:
-    get:
-      tags:
-        - Organisation – Hierarchy Definition
-      summary: List department requests across organisations (COS Admin)
-      operationId: get-auth-v2-admin-organisation-department-requests
-      description: |
-        Cos_admin's review queue: department definition / add-department requests from
-        every organisation, newest first. Filter with `status=pending` for the queue, and
-        optionally by `organizationId`. Each item includes `parentDepartment` (name and
-        path) when departments are being added under an existing one.
-        Approve or reject with the definition-request PUT endpoint.
-
-        **Log Type:** `USER_ACTION`
-      security:
-        - authorization: []
-      parameters:
-        - $ref: '#/components/parameters/PageParam'
-        - $ref: '#/components/parameters/SizeParam'
-        - $ref: '#/components/parameters/SortingParam'
-        - $ref: '#/components/parameters/StatusParam'
-        - name: organizationId
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Paginated department requests
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  type:
-                    type: string
-                    example: urn:dx:controlPlane:success
-                  title:
-                    type: string
-                    example: Success
-                  result:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/OrganizationHierarchyDefinitionRequestListItem'
-                  paginationInfo:
-                    $ref: '#/components/schemas/PaginationInfo'
-              example:
-                type: urn:dx:controlPlane:success
-                title: Success
-                result:
-                  - id: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
-                    organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parent_node_id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    proposed_hierarchy:
-                      departments:
-                        - name: Audit
-                          subDepartments:
-                            - name: Internal Audit
-                              subDepartments: []
-                    status: pending
-                    created_at: '2026-11-20T09:30:00.000000'
-                    updated_at: '2026-11-20T09:30:00.000000'
-                    parentDepartment:
-                      id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                      name: Finance
-                      hierarchy:
-                        - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                          name: Finance
-                      path: finance
-                  - id: 1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e
-                    organization_id: 8d7e6f5a-4b3c-4d2e-9f1a-0b9c8d7e6f5a
-                    proposed_hierarchy:
-                      departments:
-                        - name: Fleet
-                          subDepartments:
-                            - name: Maintenance
-                              subDepartments: []
-                        - name: Warehousing
-                          subDepartments: []
-                    status: pending
-                    created_at: '2026-11-20T09:30:00.000000'
-                    updated_at: '2026-11-20T09:30:00.000000'
-                paginationInfo:
-                  page: 1
-                  size: 10
-                  totalCount: 2
-                  totalPages: 1
-                  hasNext: false
-                  hasPrevious: false
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Unauthorized'
-        '403':
-          description: Forbidden - Caller is not a COS Admin
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Forbidden'
-  /iudx/v2/auth/organizations/{organization_id}/hierarchy/definition-requests:
-    parameters:
-      - name: organization_id
-        in: path
-        required: true
-        description: UUID of the organisation.
-        schema:
-          type: string
-          format: uuid
-    post:
-      tags:
-        - Organisation – Hierarchy Definition
-      summary: Propose departments for the organisation (define or add later)
-      operationId: post-auth-v2-organisation-hierarchy-definition-requests
-      description: |
-        Org_admin proposes departments for their own organisation. Cos_admin approves
-        or rejects the whole proposal as a single atomic unit (see the approve
-        endpoint below) -- there is no per-department approval step.
-
-        Every organisation starts flat. The first request defines its departments.
-        Departments can be **added later** with further requests:
-        - omit `parentDepartmentId` to add new top-level departments, or
-        - set `parentDepartmentId` to an existing department to add departments
-          (each with optional sub-departments) under it.
-
-        Only one request can be pending per organisation at a time. The proposal is
-        checked when submitted and again when approved.
-
-        **Tree rules:**
-        - The organisation itself is the top of the tree; with no `parentDepartmentId`
-          the listed departments are top-level (level 1) departments, each with
-          optional nested `subDepartments`.
-        - Department names must be non-blank and unique among siblings -- including
-          departments that already exist at the same place.
-        - There is no depth limit in the API; the UI limits trees to 4 levels.
-        - The org_admin administers the whole organisation by role and is not
-          attached to any department.
-
-        **Log Type:** `USER_ACTION`
-      security:
-        - authorization: []
-      x-codeSamples:
-        - lang: cURL
-          label: Submit a department tree
-          source: |
-            curl --location --request POST 'https://${HOSTNAME}/iudx/v2/auth/organisations/{organization_id}/hierarchy/definition-requests' \
-            --header 'Authorization: Bearer <your-token>' \
-            --header 'Content-Type: application/json' \
-            --data '{
-              "departments": [
-                {
-                  "name": "Engineering",
-                  "subDepartments": [
-                    { "name": "Data Platform" },
-                    { "name": "Field Systems" }
-                  ]
-                },
-                { "name": "Finance" }
-              ]
-            }'
-        - lang: cURL
-          label: Add departments later, under an existing department
-          source: |
-            curl --location --request POST 'https://${HOSTNAME}/iudx/v2/auth/organisations/{organization_id}/hierarchy/definition-requests' \
-            --header 'Authorization: Bearer <your-token>' \
-            --header 'Content-Type: application/json' \
-            --data '{
-              "parentDepartmentId": "2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d",
-              "departments": [ { "name": "Payments", "subDepartments": [ { "name": "Refunds" } ] } ]
-            }'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - departments
-              properties:
-                departments:
-                  type: array
-                  minItems: 1
-                  description: |
-                    The organisation's top-level departments, each with nested
-                    `subDepartments`. The organisation itself is the implicit top
-                    of the tree. No ids are sent -- the server generates them when
-                    the tree is applied.
-                  items:
-                    $ref: '#/components/schemas/ProposedDepartment'
-                parentDepartmentId:
-                  type: string
-                  format: uuid
-                  description: |
-                    Existing department to add the departments under. Omit to add
-                    top-level departments (and for an organisation's first request).
-            examples:
-              firstDepartments:
-                summary: 'Flat organisation: define its first departments'
-                value:
-                  departments:
-                    - name: Google
-                      subDepartments:
-                        - name: Engineering
-                          subDepartments:
-                            - name: Platform
-                              subDepartments:
-                                - name: Data Services
-                    - name: Finance
-                      subDepartments:
-                        - name: Payments
-              addTopLevel:
-                summary: 'Add later: new top-level departments'
-                value:
-                  departments:
-                    - name: Legal
-                    - name: Human Resources
-              addUnderExisting:
-                summary: 'Add later: departments under an existing department (Finance)'
-                value:
-                  parentDepartmentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                  departments:
-                    - name: Audit
-                      subDepartments:
-                        - name: Internal Audit
-      responses:
-        '201':
-          description: Hierarchy definition request submitted successfully
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  type:
-                    type: string
-                    example: urn:dx:controlPlane:success
-                  title:
-                    type: string
-                    example: Success
-                  result:
-                    $ref: '#/components/schemas/OrganizationHierarchyDefinitionRequest'
-              example:
-                type: urn:dx:controlPlane:success
-                title: Success
-                result:
-                  id: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
-                  organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                  parentNodeId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                  departments:
-                    - name: Audit
-                      subDepartments:
-                        - name: Internal Audit
-                          subDepartments: []
-                  status: pending
-                  remarks: null
-                  createdAt: '2026-11-20T09:30:00.000000'
-                  updatedAt: '2026-11-20T09:30:00.000000'
-                  parentDepartment:
-                    id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    name: Finance
-                    hierarchy:
-                      - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                        name: Finance
-                    path: finance
-        '400':
-          description: Bad Request - Invalid or empty proposed department tree
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/generalBadRequest'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Unauthorized'
-        '403':
-          description: Forbidden - Caller is not the organisation's admin
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Forbidden'
-        '404':
-          description: Not Found - Organisation does not exist, or `parentDepartmentId` is not one of its departments
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotFound'
-        '409':
-          description: Conflict - A request is already pending, or a proposed name already exists at that place
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unAuthorizedAccess'
-    get:
-      tags:
-        - Organisation – Hierarchy Definition
-      summary: Get all hierarchy definition requests for an organisation
-      operationId: get-auth-v2-organisation-hierarchy-definition-requests
-      description: |
-        Returns every hierarchy definition request submitted for the specified
-        organisation, regardless of status.
-
-        **Log Type:** `USER_ACTION`
-      security:
-        - authorization: []
-      x-codeSamples:
-        - lang: cURL
-          label: Get hierarchy definition requests
-          source: |
-            curl --location 'https://${HOSTNAME}/iudx/v2/auth/organisations/{organization_id}/hierarchy/definition-requests' \
-            --header 'Authorization: Bearer <your-token>'
-      responses:
-        '200':
-          description: List of hierarchy definition requests
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  type:
-                    type: string
-                    example: urn:dx:controlPlane:success
-                  title:
-                    type: string
-                    example: Success
-                  result:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/OrganizationHierarchyDefinitionRequestListItem'
-              example:
-                type: urn:dx:controlPlane:success
-                title: Success
-                result:
-                  - id: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
-                    organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parent_node_id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    proposed_hierarchy:
-                      departments:
-                        - name: Audit
-                          subDepartments:
-                            - name: Internal Audit
-                              subDepartments: []
-                    status: pending
-                    created_at: '2026-11-20T09:30:00.000000'
-                    updated_at: '2026-11-20T09:30:00.000000'
-                    parentDepartment:
-                      id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                      name: Finance
-                      hierarchy:
-                        - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                          name: Finance
-                      path: finance
-                  - id: 9f8e7d6c-5b4a-4c3d-9e2f-1a0b9c8d7e6f
-                    organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    proposed_hierarchy:
-                      departments:
-                        - name: Google
-                          subDepartments:
-                            - name: Engineering
-                              subDepartments:
-                                - name: Platform
-                                  subDepartments:
-                                    - name: Data Services
-                                      subDepartments: []
-                        - name: Finance
-                          subDepartments:
-                            - name: Payments
-                              subDepartments: []
-                    status: granted
-                    remarks: Approved as proposed
-                    created_at: '2026-11-20T09:30:00.000000'
-                    updated_at: '2026-11-21T14:05:12.481920'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Unauthorized'
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Forbidden'
-  /iudx/v2/auth/organizations/{organization_id}/hierarchy/definition-requests/{request_id}:
-    parameters:
-      - name: organization_id
-        in: path
-        required: true
-        description: UUID of the organisation.
-        schema:
-          type: string
-          format: uuid
-      - name: request_id
-        in: path
-        required: true
-        description: UUID of the hierarchy definition request.
-        schema:
-          type: string
-          format: uuid
-    get:
-      tags:
-        - Organisation – Hierarchy Definition
-      summary: Get a hierarchy definition request
-      operationId: get-auth-v2-organisation-hierarchy-definition-request
-      description: |
-        Returns the hierarchy definition request identified by `request_id`.
-
-        **Log Type:** `USER_ACTION`
-      security:
-        - authorization: []
-      responses:
-        '200':
-          description: Hierarchy definition request
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  type:
-                    type: string
-                    example: urn:dx:controlPlane:success
-                  title:
-                    type: string
-                    example: Success
-                  result:
-                    $ref: '#/components/schemas/OrganizationHierarchyDefinitionRequest'
-              example:
-                type: urn:dx:controlPlane:success
-                title: Success
-                result:
-                  id: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
-                  organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                  parentNodeId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                  departments:
-                    - name: Audit
-                      subDepartments:
-                        - name: Internal Audit
-                          subDepartments: []
-                  status: pending
-                  remarks: null
-                  createdAt: '2026-11-20T09:30:00.000000'
-                  updatedAt: '2026-11-20T09:30:00.000000'
-                  parentDepartment:
-                    id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    name: Finance
-                    hierarchy:
-                      - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                        name: Finance
-                    path: finance
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Unauthorized'
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Forbidden'
-        '404':
-          description: Not Found - Request does not exist
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotFound'
-    put:
-      tags:
-        - Organisation – Hierarchy Definition
-      summary: Approve or reject a hierarchy definition request
-      operationId: put-auth-v2-organisation-hierarchy-definition-request
-      description: |
-        Cos_admin approves or rejects the entire proposed department tree as one
-        atomic unit. On approval, the whole tree is created, the organisation's
-        hierarchy is enabled. The org_admin needs no department assignment --
-        they administer the whole organisation by role.
-
-        **Log Type:** `USER_ACTION`
-      security:
-        - authorization: []
-      x-codeSamples:
-        - lang: cURL
-          label: Approve a hierarchy definition request
-          source: |
-            curl --location --request PUT 'https://${HOSTNAME}/iudx/v2/auth/organisations/{organization_id}/hierarchy/definition-requests/{request_id}' \
-            --header 'Authorization: Bearer <your-token>' \
-            --header 'Content-Type: application/json' \
-            --data '{ "status": "granted" }'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - status
-              properties:
-                status:
-                  type: string
-                  enum:
-                    - granted
-                    - rejected
-                remarks:
-                  type: string
-            examples:
-              approve:
-                summary: 'Approve: the departments are added'
-                value:
-                  status: granted
-                  remarks: Approved as proposed
-              reject:
-                summary: Reject
-                value:
-                  status: rejected
-                  remarks: Please merge Audit into Finance instead
-      responses:
-        '200':
-          description: Hierarchy definition request updated successfully
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  type:
-                    type: string
-                    example: urn:dx:controlPlane:success
-                  title:
-                    type: string
-                    example: Success
-                  result:
-                    $ref: '#/components/schemas/OrganizationHierarchyDefinitionRequest'
-              example:
-                type: urn:dx:controlPlane:success
-                title: Success
-                result:
-                  id: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
-                  organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                  parentNodeId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                  departments:
-                    - name: Audit
-                      subDepartments:
-                        - name: Internal Audit
-                          subDepartments: []
-                  status: granted
-                  remarks: Approved as proposed
-                  createdAt: '2026-11-20T09:30:00.000000'
-                  updatedAt: '2026-11-21T14:05:12.481920'
-        '400':
-          description: Bad Request - Invalid status
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/generalBadRequest'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Unauthorized'
-        '403':
-          description: Forbidden - Caller is not cos_admin
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Forbidden'
-        '404':
-          description: Not Found - Request does not exist
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotFound'
-        '409':
-          description: Conflict - Request has already been processed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unAuthorizedAccess'
   /iudx/v2/auth/organizations/{organization_id}/users/{user_id}/dept-admin:
     parameters:
       - name: organization_id
@@ -12766,6 +12341,35 @@ paths:
                   title:
                     type: string
                     example: Success
+                  result:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      organizationId:
+                        type: string
+                        format: uuid
+                      userId:
+                        type: string
+                        format: uuid
+                      nodeId:
+                        type: string
+                        format: uuid
+                        description: The department assigned
+                      role:
+                        type: string
+                        example: DEPT_ADMIN
+                      deptAdmin:
+                        type: boolean
+                      createdAt:
+                        type: string
+                      updatedAt:
+                        type: string
+                      user:
+                        $ref: '#/components/schemas/DepartmentMemberDetails'
+                      department:
+                        $ref: '#/components/schemas/DepartmentRef'
               example:
                 type: urn:dx:controlPlane:success
                 title: Success
@@ -12773,16 +12377,30 @@ paths:
                   id: 44444444-5555-4666-8777-888888888888
                   organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
                   userId: f3c4d5e6-f7a8-4b92-8c1d-2e3f4a5b6c7d
-                  userName: Rahul Verma
+                  nodeId: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                   role: DEPT_ADMIN
-                  jobTitle: Head of Data Services
-                  empId: ABC-0057
-                  orgManagerPhoneNo: null
-                  officialEmail: rahul.verma@abctech.example.com
-                  hierarchyNodeId: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                  adminOfNodeId: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                  deptAdmin: true
                   createdAt: '2026-11-20T09:30:00.000000'
                   updatedAt: '2026-11-21T14:05:12.481920'
+                  user:
+                    id: f3c4d5e6-f7a8-4b92-8c1d-2e3f4a5b6c7d
+                    name: Rahul Verma
+                    first_name: Rahul
+                    last_name: Verma
+                    email: rahul.verma@example.com
+                  department:
+                    id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                    name: Data Services
+                    path: google.engineering.platform.data_services
+                    hierarchy:
+                      - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                      - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                        name: Engineering
+                      - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                        name: Platform
+                      - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                        name: Data Services
         '400':
           description: Bad Request - departmentId missing or invalid
           content:
@@ -12913,6 +12531,25 @@ paths:
                   status: pending
                   created_at: '2026-12-08T09:30:00.000000'
                   updated_at: '2026-12-08T09:30:00.000000'
+                  user:
+                    id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                    name: Priya Nair
+                    first_name: Priya
+                    last_name: Nair
+                    email: priya.nair@example.com
+                  department:
+                    id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                    name: Data Services
+                    path: google.engineering.platform.data_services
+                    hierarchy:
+                      - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                      - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                        name: Engineering
+                      - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                        name: Platform
+                      - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                        name: Data Services
         '400':
           description: Bad Request - departmentId missing or invalid, departmentRole not member or dept_admin, or additionalInfo not a JSON object
           content:
@@ -13036,6 +12673,12 @@ paths:
                     status: pending
                     created_at: '2026-12-08T09:30:00.000000'
                     updated_at: '2026-12-08T09:30:00.000000'
+                    user:
+                      id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                      name: Priya Nair
+                      first_name: Priya
+                      last_name: Nair
+                      email: priya.nair@example.com
                     department:
                       id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                       name: Data Services
@@ -13241,6 +12884,12 @@ paths:
                     status: pending
                     created_at: '2026-12-08T09:30:00.000000'
                     updated_at: '2026-12-08T09:30:00.000000'
+                    user:
+                      id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                      name: Priya Nair
+                      first_name: Priya
+                      last_name: Nair
+                      email: priya.nair@example.com
                     department:
                       id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                       name: Data Services
@@ -27487,83 +27136,22 @@ components:
         - path
         - createdAt
         - updatedAt
-    OrganizationHierarchyDefinitionRequestListItem:
+    DepartmentMemberDetails:
       type: object
-      description: A department request as returned by the list endpoints. Keys are snake_case.
+      description: |
+        The user the request or assignment is for. Absent if their details could not be looked up.
       properties:
         id:
           type: string
           format: uuid
-        organization_id:
+        name:
           type: string
-          format: uuid
-        parent_node_id:
+        first_name:
           type: string
-          format: uuid
-          description: Existing department the departments are added under; absent for top-level departments.
-        parentDepartment:
-          allOf:
-            - $ref: '#/components/schemas/DepartmentRef'
-          description: The department in `parent_node_id`, with its path.
-        proposed_hierarchy:
-          type: object
-          properties:
-            departments:
-              type: array
-              items:
-                $ref: '#/components/schemas/ProposedDepartment'
-        status:
+        last_name:
           type: string
-          enum:
-            - pending
-            - granted
-            - rejected
-        remarks:
+        email:
           type: string
-        created_at:
-          type: string
-          format: date-time
-        updated_at:
-          type: string
-          format: date-time
-    OrganizationHierarchyDefinitionRequest:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        organizationId:
-          type: string
-          format: uuid
-        parentNodeId:
-          type: string
-          format: uuid
-          nullable: true
-          description: Existing department the departments are added under; null for top-level departments.
-        parentDepartment:
-          allOf:
-            - $ref: '#/components/schemas/DepartmentRef'
-          description: The department in `parentNodeId`, with its path. Absent for top-level additions.
-        departments:
-          type: array
-          description: The proposed departments, each with nested `subDepartments`.
-          items:
-            $ref: '#/components/schemas/ProposedDepartment'
-        status:
-          type: string
-          enum:
-            - pending
-            - granted
-            - rejected
-        remarks:
-          type: string
-          nullable: true
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
     DepartmentMembershipRequest:
       type: object
       description: An existing member's request to join a department as member or dept_admin.
@@ -27603,9 +27191,12 @@ components:
         updated_at:
           type: string
           format: date-time
+        user:
+          $ref: '#/components/schemas/DepartmentMemberDetails'
         department:
-          type: object
-          description: The requested department (id, name, hierarchy, path), when it resolves
+          allOf:
+            - $ref: '#/components/schemas/DepartmentRef'
+          description: The requested department, with its path.
     ShareUser:
       type: object
       description: A user resolved from Keycloak. Name/email fields are null if the lookup fails.
