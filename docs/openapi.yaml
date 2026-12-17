@@ -4609,7 +4609,7 @@ paths:
     patch:
       summary: Append constraints to an existing delegation
       description: |
-        Appends one or more role constraints to an existing delegation grant. Only the delegator can append constraints. The specified roles must already be part of the delegation. The supplied constraints are added without modifying the existing constraints.
+        Appends one or more role constraints to an existing delegation grant. Only the delegator can append constraints. The specified roles must already be part of the delegation. The supplied constraints are added without modifying the existing active constraints. If a supplied constraint already exists but has expired, it is renewed with the new expiry; if it is still active, the request fails with a conflict.
       operationId: patch-auth-v2-delegation-id-constraints
       tags:
         - Delegation APIs
