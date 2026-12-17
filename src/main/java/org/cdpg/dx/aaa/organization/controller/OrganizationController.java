@@ -22,7 +22,6 @@ public class OrganizationController implements ApiController {
   private final OrganizationCreateRequestHandler createRequestHandler;
   private final OrganizationJoinRequestHandler joinRequestHandler;
   private final OrganizationHierarchyHandler hierarchyHandler;
-  private final OrganizationHierarchyDefinitionHandler hierarchyDefinitionHandler;
   private final DeptAdminHandler deptAdminHandler;
   private final OrganizationUserHandler userHandler;
   private final DeptAdminAccessHandler deptAdminAccess;
@@ -35,7 +34,6 @@ public class OrganizationController implements ApiController {
       OrganizationCreateRequestHandler createRequestHandler,
       OrganizationJoinRequestHandler joinRequestHandler,
       OrganizationHierarchyHandler hierarchyHandler,
-      OrganizationHierarchyDefinitionHandler hierarchyDefinitionHandler,
       DeptAdminHandler deptAdminHandler,
       OrganizationUserHandler userHandler,
       DeptAdminAccessHandler deptAdminAccess,
@@ -47,7 +45,6 @@ public class OrganizationController implements ApiController {
     this.createRequestHandler = createRequestHandler;
     this.joinRequestHandler = joinRequestHandler;
     this.hierarchyHandler = hierarchyHandler;
-    this.hierarchyDefinitionHandler = hierarchyDefinitionHandler;
     this.deptAdminHandler = deptAdminHandler;
     this.userHandler = userHandler;
     this.deptAdminAccess = deptAdminAccess;
@@ -234,6 +231,13 @@ public class OrganizationController implements ApiController {
         .handler(orgAdminAccess)
         .handler(hierarchyHandler::getHierarchyNodes);
 
+    // org_admin defines the tree and adds to it directly; no cos_admin approval.
+    routerBuilder
+        .operation(OP_ADD_ORG_DEPARTMENTS)
+        .handler(auditingHandler::handleApiAudit)
+        .handler(orgAdminAccess)
+        .handler(hierarchyHandler::addDepartments);
+
     routerBuilder
         .operation(OP_GET_DEPT_HIERARCHY)
         .handler(auditingHandler::handleApiAudit)
@@ -257,42 +261,6 @@ public class OrganizationController implements ApiController {
         .handler(auditingHandler::handleApiAudit)
         .handler(orgAdminAccess)
         .handler(hierarchyHandler::getHierarchyNodeDescendants);
-
-    /* =========================
-     * Organization hierarchy -- bulk definition request
-     * (single submission, cos_admin approves/rejects as one unit)
-     * ========================= */
-
-    routerBuilder
-        .operation(OP_CREATE_ORG_HIERARCHY_DEFINITION_REQUEST)
-        .handler(auditingHandler::handleApiAudit)
-        .handler(orgAdminAccess)
-        .handler(hierarchyDefinitionHandler::createDefinitionRequest);
-
-    routerBuilder
-        .operation(OP_GET_ORG_HIERARCHY_DEFINITION_REQUESTS)
-        .handler(auditingHandler::handleApiAudit)
-        .handler(orgAdminAccess)
-        .handler(hierarchyDefinitionHandler::getDefinitionRequests);
-
-    routerBuilder
-        .operation(OP_GET_ORG_HIERARCHY_DEFINITION_REQUEST)
-        .handler(auditingHandler::handleApiAudit)
-        .handler(orgAdminAccess)
-        .handler(hierarchyDefinitionHandler::getDefinitionRequest);
-
-    routerBuilder
-        .operation(OP_APPROVE_ORG_HIERARCHY_DEFINITION_REQUEST)
-        .handler(auditingHandler::handleApiAudit)
-        .handler(cosAdminAccess)
-        .handler(hierarchyDefinitionHandler::updateDefinitionRequestStatus);
-
-    // cos_admin review queue for department requests across organisations.
-    routerBuilder
-        .operation(OP_GET_ALL_ORG_HIERARCHY_DEFINITION_REQUESTS)
-        .handler(auditingHandler::handleApiAudit)
-        .handler(cosAdminAccess)
-        .handler(hierarchyDefinitionHandler::getAllDefinitionRequests);
 
     /* =========================
      * Department membership: dept_admin assignment, membership requests

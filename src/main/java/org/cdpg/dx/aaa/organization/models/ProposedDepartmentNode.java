@@ -10,7 +10,7 @@ import java.util.List;
  * structure: each department carries its own {@code subDepartments}. The
  * organization itself is the implicit top of the tree, so the proposal is a
  * list of top-level departments. The client never supplies ids -- the server
- * generates them when the approved tree is applied.
+ * generates them when the departments are created.
  */
 public record ProposedDepartmentNode(String name, List<ProposedDepartmentNode> subDepartments) {
 

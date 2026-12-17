@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.slf4j.Logger;
@@ -43,12 +44,25 @@ public interface UserService {
             Function<T, UUID> userIdExtractor,
             Function<T, JsonObject> baseJsonMapper
     ) {
+        return enrichWithUser(items, userIdExtractor, (item, user) -> baseJsonMapper.apply(item));
+    }
+
+  /**
+   * As {@link #enrichWithUserRoles}, for mappers that also need the user (e.g. their name). Each
+   * row gets the user's {@code roles} and {@code account_enabled}; rows whose user is not found
+   * are left out.
+   */
+  default <T> Future<List<JsonObject>> enrichWithUser(
+            List<T> items,
+            Function<T, UUID> userIdExtractor,
+            BiFunction<T, DxUser, JsonObject> baseJsonMapper
+    ) {
         List<Future<JsonObject>> futures = items.stream()
                 .map(item -> {
                     UUID userId = userIdExtractor.apply(item);
                     return getUserInfoByID(userId)
                             .map(user -> {
-                                JsonObject enriched = baseJsonMapper.apply(item);
+                                JsonObject enriched = baseJsonMapper.apply(item, user);
                                 LOGGER.debug("Enriching user roles for orgId: {}", user.organisationId());
                                 enriched.put("roles", user.roles());
                                 enriched.put("account_enabled", user.account_enabled());

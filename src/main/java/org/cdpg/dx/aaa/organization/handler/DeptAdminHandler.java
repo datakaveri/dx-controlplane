@@ -16,6 +16,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
 import org.cdpg.dx.aaa.organization.audit.OrganizationAuditHelper;
 import org.cdpg.dx.aaa.organization.models.DepartmentMembershipRequest;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
@@ -48,6 +50,10 @@ import org.cdpg.dx.common.util.RoutingContextHelper;
  * </ul>
  */
 public class DeptAdminHandler {
+
+  private static final Logger LOGGER = LogManager.getLogger(DeptAdminHandler.class);
+
+  static final String USER = "user";
 
   private final OrganizationService organizationService;
   private final UserService userService;
@@ -100,7 +106,9 @@ public class DeptAdminHandler {
                       ctx, membership.toJson(), OrganisationAuditOperation.ASSIGN_DEPT_ADMIN);
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
-              ResponseBuilder.sendSuccess(ctx, membership, urnGenerator);
+              withUserAndDepartment(
+                      JsonObject.mapFrom(membership), organizationId, targetUserId, departmentId)
+                  .onSuccess(result -> ResponseBuilder.sendSuccess(ctx, result, urnGenerator));
             })
         .onFailure(ctx::fail);
   }
@@ -152,7 +160,9 @@ public class DeptAdminHandler {
                       ctx, request.toJson(), OrganisationAuditOperation.REQUEST_DEPT_MEMBERSHIP);
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
-              ResponseBuilder.sendSuccess(ctx, request.toJson(), urnGenerator);
+              withUserAndDepartment(
+                      request.toJson(), organizationId, dxUser.sub(), departmentId)
+                  .onSuccess(result -> ResponseBuilder.sendSuccess(ctx, result, urnGenerator));
             })
         .onFailure(ctx::fail);
   }
@@ -233,10 +243,12 @@ public class DeptAdminHandler {
                 departmentPaths(organizationId)
                     .compose(
                         departments ->
-                            userService.enrichWithUserRoles(
+                            userService.enrichWithUser(
                                 result.data(),
                                 DepartmentMembershipRequest::userId,
-                                r -> toJsonWithDepartment(r, departments)))
+                                (r, user) ->
+                                    toJsonWithDepartment(r, departments)
+                                        .put(USER, userDetails(user))))
                     .map(enriched -> Map.entry(enriched, result.paginationInfo())))
         .onSuccess(
             entry -> {
@@ -264,18 +276,22 @@ public class DeptAdminHandler {
         .getUserMembershipRequests(dxUser.sub())
         .compose(
             requests ->
-                departmentPaths(organizationId)
+                Future.all(departmentPaths(organizationId), findUserDetails(dxUser.sub()))
                     .map(
-                        departments ->
-                            requests.stream()
+                        all -> {
+                          DepartmentPaths departments = all.resultAt(0);
+                          JsonObject user = all.resultAt(1);
+                          return requests.stream()
                                 .filter(r -> r.organizationId().equals(organizationId))
                                 .sorted(
                                     (a, b) ->
                                         b.createdAt() == null || a.createdAt() == null
                                             ? 0
                                             : b.createdAt().compareTo(a.createdAt()))
-                                .map(r -> toJsonWithDepartment(r, departments))
-                                .toList()))
+                                .map(
+                                    r -> addUser(toJsonWithDepartment(r, departments), user))
+                                .toList();
+                        }))
         .onSuccess(
             result -> {
               UserActivityAuditLogBuilder auditLogBuilder =
@@ -339,6 +355,51 @@ public class DeptAdminHandler {
     return organizationService
         .getHierarchyNodesByOrganizationIds(List.of(organizationId))
         .map(nodesByOrg -> new DepartmentPaths(nodesByOrg.getOrDefault(organizationId, List.of())));
+  }
+
+  /**
+   * {@code json} plus {@code "user"} and {@code "department"} details. Used after the change is
+   * already saved, so this never fails: details that cannot be looked up are left out.
+   */
+  private Future<JsonObject> withUserAndDepartment(
+      JsonObject json, UUID organizationId, UUID userId, UUID departmentId) {
+    Future<DepartmentPaths> departments =
+        departmentPaths(organizationId)
+            .otherwise(
+                err -> {
+                  LOGGER.warn("Departments not found for response: {}", err.getMessage());
+                  return new DepartmentPaths(List.of());
+                });
+    return Future.all(departments, findUserDetails(userId))
+        .map(
+            all ->
+                addUser(
+                    all.<DepartmentPaths>resultAt(0).addTo(json, departmentId), all.resultAt(1)));
+  }
+
+  /** {@link #userDetails} of the user, or null when they cannot be looked up. */
+  private Future<JsonObject> findUserDetails(UUID userId) {
+    return userService
+        .getUserInfoByID(userId)
+        .map(DeptAdminHandler::userDetails)
+        .otherwise(
+            err -> {
+              LOGGER.warn("User {} not found for response: {}", userId, err.getMessage());
+              return null;
+            });
+  }
+
+  private static JsonObject addUser(JsonObject json, JsonObject user) {
+    return user == null ? json : json.put(USER, user.copy());
+  }
+
+  static JsonObject userDetails(DxUser user) {
+    return new JsonObject()
+        .put("id", user.sub().toString())
+        .put("name", user.name())
+        .put("first_name", user.givenName())
+        .put("last_name", user.familyName())
+        .put("email", user.email());
   }
 
   /** The request plus {@code "department"} (name and hierarchy). */

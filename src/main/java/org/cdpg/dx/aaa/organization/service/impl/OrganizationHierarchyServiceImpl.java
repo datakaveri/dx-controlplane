@@ -102,8 +102,7 @@ public class OrganizationHierarchyServiceImpl implements OrganizationHierarchySe
               if (exists) {
                 return Future.failedFuture(
                     new DxConflictException(
-                        "Organization already has a department hierarchy -- it can only be"
-                            + " defined once"));
+                        "Organization already has a department hierarchy"));
               }
 
               List<OrganizationHierarchyNode> precomputed = new ArrayList<>();
@@ -138,12 +137,6 @@ public class OrganizationHierarchyServiceImpl implements OrganizationHierarchySe
       UUID organizationId, UUID parentNodeId, List<ProposedDepartmentNode> departments) {
     return planAddition(organizationId, parentNodeId, departments)
         .compose(hierarchyNodeDAO::insertTree);
-  }
-
-  @Override
-  public Future<Void> validateAddition(
-      UUID organizationId, UUID parentNodeId, List<ProposedDepartmentNode> departments) {
-    return planAddition(organizationId, parentNodeId, departments).mapEmpty();
   }
 
   /**

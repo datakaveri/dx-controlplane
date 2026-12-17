@@ -88,10 +88,6 @@ public class OrganizationControllerFactory {
     OrganizationHierarchyHandler organizationHierarchyHandler =
         new OrganizationHierarchyHandler(organizationService, urnGenerator);
 
-    OrganizationHierarchyDefinitionHandler organizationHierarchyDefinitionHandler =
-        new OrganizationHierarchyDefinitionHandler(
-            organizationService, urnGenerator, emailComposer);
-
     DeptAdminAccessHandler deptAdminAccess =
         new DeptAdminAccessHandler(
             new DeptAdminScopeResolver(
@@ -126,7 +122,6 @@ public class OrganizationControllerFactory {
         createRequestHandler,
         joinRequestHandler,
         organizationHierarchyHandler,
-        organizationHierarchyDefinitionHandler,
         deptAdminHandler,
         userHandler,
         deptAdminAccess,
