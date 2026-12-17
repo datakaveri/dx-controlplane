@@ -374,44 +374,9 @@ ProposedDepartment:
         $ref: '#/ProposedDepartment'
   required:
     - name
-OrganizationHierarchyDefinitionRequest:
+DepartmentMembershipRequest:
   type: object
-  properties:
-    id:
-      type: string
-      format: uuid
-    organizationId:
-      type: string
-      format: uuid
-    parentNodeId:
-      type: string
-      format: uuid
-      nullable: true
-      description: Existing department the departments are added under; null for top-level departments.
-    parentDepartment:
-      allOf:
-      - $ref: '#/DepartmentRef'
-      description: The department in `parentNodeId`, with its path. Absent for top-level additions.
-    departments:
-      type: array
-      description: The proposed departments, each with nested `subDepartments`.
-      items:
-        $ref: '#/ProposedDepartment'
-    status:
-      type: string
-      enum: [pending, granted, rejected]
-    remarks:
-      type: string
-      nullable: true
-    createdAt:
-      type: string
-      format: date-time
-    updatedAt:
-      type: string
-      format: date-time
-OrganizationHierarchyDefinitionRequestListItem:
-  type: object
-  description: A department request as returned by the list endpoints. Keys are snake_case.
+  description: An existing member's request to join a department as member or dept_admin.
   properties:
     id:
       type: string
@@ -419,55 +384,54 @@ OrganizationHierarchyDefinitionRequestListItem:
     organization_id:
       type: string
       format: uuid
-    parent_node_id:
+    user_id:
       type: string
       format: uuid
-      description: Existing department the departments are added under; absent for top-level departments.
-    parentDepartment:
-      allOf:
-      - $ref: '#/DepartmentRef'
-      description: The department in `parent_node_id`, with its path.
-    proposed_hierarchy:
+      description: UUID of the requesting member
+    requested_node_id:
+      type: string
+      format: uuid
+      description: The department asked for
+    requested_role:
+      type: string
+      enum:
+        - member
+        - dept_admin
+    additional_info:
       type: object
-      properties:
-        departments:
-          type: array
-          items:
-            $ref: '#/ProposedDepartment'
+      additionalProperties: true
+      description: Optional, UI-owned details sent with the request
     status:
       type: string
-      enum: [pending, granted, rejected]
-    remarks:
-      type: string
+      enum:
+        - pending
+        - granted
+        - rejected
     created_at:
       type: string
       format: date-time
     updated_at:
       type: string
       format: date-time
-DeptAdminRequest:
+    user:
+      $ref: '#/DepartmentMemberDetails'
+    department:
+      allOf:
+      - $ref: '#/DepartmentRef'
+      description: The requested department, with its path.
+DepartmentMemberDetails:
   type: object
+  description: |
+    The user the request or assignment is for. Absent if their details could not be looked up.
   properties:
     id:
       type: string
       format: uuid
-    organizationId:
+    name:
       type: string
-      format: uuid
-    userId:
+    first_name:
       type: string
-      format: uuid
-      description: UUID of the member requesting to become dept_admin
-    departmentId:
+    last_name:
       type: string
-      format: uuid
-      description: The requester's own department (what they're requesting to administer)
-    status:
+    email:
       type: string
-      enum: [pending, granted, rejected]
-    createdAt:
-      type: string
-      format: date-time
-    updatedAt:
-      type: string
-      format: date-time

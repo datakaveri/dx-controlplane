@@ -12,7 +12,6 @@ import org.cdpg.dx.aaa.organization.models.*;
 import org.cdpg.dx.aaa.organization.service.impl.DeptAdminServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationApprovalPolicyImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationApprovalServiceImpl;
-import org.cdpg.dx.aaa.organization.service.impl.OrganizationHierarchyDefinitionServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationLifecycleServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationMembershipServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.ProviderRoleServiceImpl;
@@ -27,7 +26,6 @@ public class OrganizationServiceImpl implements OrganizationService {
   private final ProviderRoleService providerRole;
   private final OrganizationHierarchyService organizationHierarchyService;
   private final OrganizationApprovalService organizationApprovalService;
-  private final OrganizationHierarchyDefinitionService hierarchyDefinitionService;
   private final DeptAdminService deptAdminService;
 
   public OrganizationServiceImpl(
@@ -40,7 +38,6 @@ public class OrganizationServiceImpl implements OrganizationService {
     this.providerRole = providerRole;
     this.organizationHierarchyService = organizationHierarchyService;
     this.organizationApprovalService = null;
-    this.hierarchyDefinitionService = null;
     this.deptAdminService = null;
   }
 
@@ -75,11 +72,6 @@ public class OrganizationServiceImpl implements OrganizationService {
     ProviderRoleServiceImpl providerRoleImpl = new ProviderRoleServiceImpl(
       factory.providerRoleRequestDAO(), factory.organizationUserDAO(), keycloakUserService,
       organizationHierarchyService, factory.organizationDAO(), organizationApprovalServiceImpl);
-    OrganizationHierarchyDefinitionServiceImpl hierarchyDefinitionServiceImpl =
-        new OrganizationHierarchyDefinitionServiceImpl(
-            factory.organizationHierarchyDefinitionRequestDAO(),
-            factory.organizationDAO(),
-            organizationHierarchyService);
     DeptAdminServiceImpl deptAdminServiceImpl =
         new DeptAdminServiceImpl(
             factory.organizationUserDAO(),
@@ -93,7 +85,6 @@ public class OrganizationServiceImpl implements OrganizationService {
     this.membership = membershipImpl;
     this.providerRole = providerRoleImpl;
     this.organizationApprovalService = organizationApprovalServiceImpl;
-    this.hierarchyDefinitionService = hierarchyDefinitionServiceImpl;
     this.deptAdminService = deptAdminServiceImpl;
   }
 
@@ -400,34 +391,9 @@ public class OrganizationServiceImpl implements OrganizationService {
   }
 
   @Override
-  public Future<OrganizationHierarchyDefinitionRequest> createHierarchyDefinitionRequest(
+  public Future<List<OrganizationHierarchyNode>> addDepartments(
       UUID organizationId, UUID parentNodeId, List<ProposedDepartmentNode> departments) {
-    return hierarchyDefinitionService.createDefinitionRequest(
-        organizationId, parentNodeId, departments);
-  }
-
-  @Override
-  public Future<PaginatedResult<OrganizationHierarchyDefinitionRequest>>
-      getHierarchyDefinitionRequests(PaginatedRequest request) {
-    return hierarchyDefinitionService.getDefinitionRequests(request);
-  }
-
-  @Override
-  public Future<OrganizationHierarchyDefinitionRequest> getHierarchyDefinitionRequestById(
-      UUID requestId) {
-    return hierarchyDefinitionService.getDefinitionRequestById(requestId);
-  }
-
-  @Override
-  public Future<List<OrganizationHierarchyDefinitionRequest>> getAllHierarchyDefinitionRequests(
-      UUID organizationId) {
-    return hierarchyDefinitionService.getAllDefinitionRequests(organizationId);
-  }
-
-  @Override
-  public Future<OrganizationHierarchyDefinitionRequest> updateHierarchyDefinitionRequestStatus(
-      UUID requestId, Status status, String remarks) {
-    return hierarchyDefinitionService.updateDefinitionRequestStatus(requestId, status, remarks);
+    return organizationHierarchyService.addDepartments(organizationId, parentNodeId, departments);
   }
 
   @Override

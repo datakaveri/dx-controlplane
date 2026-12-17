@@ -33,7 +33,6 @@ public final class Constants {
   // Generated "<requested_role>:<requested_node_id>" column (V95), filter-only.
   public static final String APPROVAL_SCOPE = "approval_scope";
   public static final String PARENT_ID = "parent_id";
-  public static final String PARENT_NODE_ID = "parent_node_id";
 
   public static final String NODE_NAME = "name";
 
@@ -272,9 +271,6 @@ public final class Constants {
   public static final Set<String> ALLOWED_SORT_FIELDS_COMPUTE_ROLE = Set.of("createdAt", "updatedAt");
 
   public static final String ORGANIZATION_APPROVAL_TABLE = "organization_approvals";
-
-  public static final String ORG_HIERARCHY_DEFINITION_REQUEST_TABLE =
-      "organization_hierarchy_definition_requests";
 
   public static final String ORG_USER_DEPARTMENT_TABLE = "organization_user_departments";
   public static final String DEPARTMENT_MEMBERSHIP_REQUEST_TABLE = "department_membership_requests";

@@ -2,8 +2,6 @@ package org.cdpg.dx.aaa.organization.service.impl;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyMap;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -12,18 +10,11 @@ import io.vertx.core.Future;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
 import java.util.List;
-import java.util.Map;
 import java.util.UUID;
-import org.cdpg.dx.aaa.organization.config.Constants;
 import org.cdpg.dx.aaa.organization.dao.OrganizationDAO;
-import org.cdpg.dx.aaa.organization.dao.OrganizationHierarchyDefinitionRequestDAO;
 import org.cdpg.dx.aaa.organization.dao.OrganizationHierarchyNodeDAO;
-import org.cdpg.dx.aaa.organization.models.Organization;
-import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyDefinitionRequest;
 import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
 import org.cdpg.dx.aaa.organization.models.ProposedDepartmentNode;
-import org.cdpg.dx.aaa.organization.models.Status;
-import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
 import org.cdpg.dx.common.exception.DxConflictException;
 import org.cdpg.dx.common.exception.DxNotFoundException;
 import org.cdpg.dx.common.exception.DxValidationException;
@@ -92,6 +83,31 @@ class AddDepartmentsLaterTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void addingBesideAnExistingLevelNeverTouchesExistingDepartments(VertxTestContext ctx) {
+      UUID audit = UUID.randomUUID();
+      when(nodeDAO.getByIdAndOrganizationId(finance, orgId))
+          .thenReturn(Future.succeededFuture(node(finance, null, "Finance", 1, "finance")));
+      when(nodeDAO.getChildren(orgId, finance))
+          .thenReturn(
+              Future.succeededFuture(List.of(node(audit, finance, "Audit", 2, "finance.audit"))));
+      ArgumentCaptor<List<OrganizationHierarchyNode>> inserted = ArgumentCaptor.forClass(List.class);
+      when(nodeDAO.insertTree(inserted.capture()))
+          .thenAnswer(inv -> Future.succeededFuture(inv.getArgument(0)));
+
+      // "Between" Finance and Audit: creates a new branch, Audit stays directly under Finance.
+      VertxFutureAssert.assertFutureSuccess(
+          service.addDepartments(orgId, finance, List.of(dept("Controls", dept("Audit")))), ctx,
+          nodes -> {
+            assertThat(inserted.getValue()).extracting(OrganizationHierarchyNode::path)
+                .containsExactly("finance.controls", "finance.controls.audit");
+            assertThat(inserted.getValue()).extracting(OrganizationHierarchyNode::id)
+                .doesNotContain(finance, audit);
+            verify(nodeDAO, never()).update(any(), any());
+          });
+    }
+
+    @Test
     void addsTopLevelDepartmentsToAnExistingTree(VertxTestContext ctx) {
       when(nodeDAO.getChildren(orgId, null))
           .thenReturn(Future.succeededFuture(List.of(node(finance, null, "Finance", 1, "finance"))));
@@ -125,122 +141,17 @@ class AddDepartmentsLaterTest {
       when(nodeDAO.getByIdAndOrganizationId(finance, orgId)).thenReturn(Future.succeededFuture(null));
 
       VertxFutureAssert.assertFutureFailureType(
-          service.validateAddition(orgId, finance, List.of(dept("Payments"))), ctx,
+          service.addDepartments(orgId, finance, List.of(dept("Payments"))), ctx,
           DxNotFoundException.class);
     }
 
     @Test
     void blankNameIsABadRequestNotAConflict(VertxTestContext ctx) {
       VertxFutureAssert.assertFutureFailure(
-          service.validateAddition(orgId, null, List.of(dept(" "))), ctx,
+          service.addDepartments(orgId, null, List.of(dept(" "))), ctx,
           err -> {
             assertThat(err).isInstanceOf(DxValidationException.class);
             verify(nodeDAO, never()).getChildren(any(), any());
-          });
-    }
-  }
-
-  @Nested
-  class Definition {
-
-    @Mock private OrganizationHierarchyDefinitionRequestDAO requestDAO;
-    @Mock private OrganizationDAO organizationDAO;
-    @Mock private OrganizationHierarchyService hierarchyService;
-
-    private OrganizationHierarchyDefinitionServiceImpl service;
-    private final UUID requestId = UUID.randomUUID();
-    private final List<ProposedDepartmentNode> payments = List.of(dept("Payments"));
-
-    @BeforeEach
-    void setUp() {
-      service = new OrganizationHierarchyDefinitionServiceImpl(requestDAO, organizationDAO, hierarchyService);
-    }
-
-    private OrganizationHierarchyDefinitionRequest request(Status status) {
-      return new OrganizationHierarchyDefinitionRequest(
-          requestId, orgId, finance, payments, status.getStatus(), null, null, null);
-    }
-
-    @Test
-    void hierarchicalOrganisationCanProposeMoreDepartments(VertxTestContext ctx) {
-      when(organizationDAO.get(orgId)).thenReturn(Future.succeededFuture(mock(Organization.class)));
-      when(requestDAO.getAllWithFilters(anyMap())).thenReturn(Future.succeededFuture(List.of()));
-      when(hierarchyService.validateAddition(orgId, finance, payments))
-          .thenReturn(Future.succeededFuture());
-      when(requestDAO.create(any()))
-          .thenAnswer(inv -> Future.succeededFuture(inv.getArgument(0)));
-
-      VertxFutureAssert.assertFutureSuccess(
-          service.createDefinitionRequest(orgId, finance, payments), ctx,
-          created -> {
-            assertThat(created.parentNodeId()).isEqualTo(finance);
-            assertThat(created.status()).isEqualTo("pending");
-            verify(hierarchyService, never()).hasHierarchy(any());
-          });
-    }
-
-    @Test
-    void onlyOnePendingProposalAtATime(VertxTestContext ctx) {
-      when(organizationDAO.get(orgId)).thenReturn(Future.succeededFuture(mock(Organization.class)));
-      when(requestDAO.getAllWithFilters(anyMap()))
-          .thenReturn(Future.succeededFuture(List.of(request(Status.PENDING))));
-
-      VertxFutureAssert.assertFutureFailure(
-          service.createDefinitionRequest(orgId, null, payments), ctx,
-          err -> {
-            assertThat(err).isInstanceOf(DxConflictException.class);
-            verify(requestDAO, never()).create(any());
-          });
-    }
-
-    @Test
-    void approvalAddsDepartmentsBeforeMarkingGranted(VertxTestContext ctx) {
-      when(requestDAO.get(requestId)).thenReturn(Future.succeededFuture(request(Status.PENDING)));
-      when(hierarchyService.addDepartments(orgId, finance, payments))
-          .thenReturn(Future.succeededFuture(List.of()));
-      when(requestDAO.update(
-              org.mockito.ArgumentMatchers.eq(
-                  Map.of("id", requestId.toString(), Constants.STATUS, "pending")),
-              anyMap()))
-          .thenReturn(Future.succeededFuture(request(Status.GRANTED)));
-
-      VertxFutureAssert.assertFutureSuccess(
-          service.updateDefinitionRequestStatus(requestId, Status.GRANTED, null), ctx,
-          updated -> assertThat(updated.status()).isEqualTo("granted"));
-    }
-
-    @Test
-    void failedAdditionLeavesTheRequestPending(VertxTestContext ctx) {
-      when(requestDAO.get(requestId)).thenReturn(Future.succeededFuture(request(Status.PENDING)));
-      when(hierarchyService.addDepartments(orgId, finance, payments))
-          .thenReturn(Future.failedFuture(new DxConflictException("name taken")));
-
-      VertxFutureAssert.assertFutureFailure(
-          service.updateDefinitionRequestStatus(requestId, Status.GRANTED, null), ctx,
-          err -> {
-            assertThat(err).isInstanceOf(DxConflictException.class);
-            verify(requestDAO, never()).update(any(), any());
-          });
-    }
-
-    @Test
-    void rejectionAddsNothing(VertxTestContext ctx) {
-      when(requestDAO.get(requestId)).thenReturn(Future.succeededFuture(request(Status.PENDING)));
-      when(requestDAO.update(anyMap(), anyMap()))
-          .thenReturn(Future.succeededFuture(request(Status.REJECTED)));
-
-      VertxFutureAssert.assertFutureSuccess(
-          service.updateDefinitionRequestStatus(requestId, Status.REJECTED, "not needed"), ctx,
-          updated -> verify(hierarchyService, never()).addDepartments(any(), any(), any()));
-    }
-
-    @Test
-    void onlyGrantedOrRejectedAreAccepted(VertxTestContext ctx) {
-      VertxFutureAssert.assertFutureFailure(
-          service.updateDefinitionRequestStatus(requestId, Status.WITHDRAWN, null), ctx,
-          err -> {
-            assertThat(err).isInstanceOf(DxValidationException.class);
-            verify(requestDAO, never()).get(any());
           });
     }
   }

@@ -191,9 +191,7 @@ tags:
 
     The request may optionally include the organisation''s department tree (`departments`). If
 
-    it does, approving the request also creates the hierarchy -- no separate
-
-    **Organisation – Hierarchy Definition** step is needed.
+    it does, approving the request also creates the hierarchy.
 
 
     **Roles:** User (submit, view, withdraw), COS Admin (list, approve/reject)
@@ -210,24 +208,17 @@ tags:
     (delete)
 
     '
-- name: Organisation – Hierarchy Definition
-  description: '**Step 2 (optional).** Turns a flat organisation into a hierarchical one. The Org Admin
-
-    submits the full department tree in one request; a COS Admin approves it, and the tree is
-
-    created atomically. The hierarchy can be defined only once.
-
-
-    Skip this step if the tree was already included in the organisation creation request.
-
-
-    **Roles:** Org Admin (submit, view), COS Admin (approve/reject)
-
-    '
 - name: Organisation – Departments
-  description: 'Read-only navigation of an organisation''s department tree: all departments, a single
+  description: '**Step 2 (optional).** The Org Admin defines the organisation''s department tree, and adds
 
-    department, its children or descendants, and the caller''s own department (Dept Admin).
+    departments to it later, directly and without COS Admin approval. Skip this step if the tree
+
+    was already included in the organisation creation request.
+
+
+    Also navigates the tree: all departments, a single department, its children or descendants,
+
+    and the caller''s own department (Dept Admin).
 
     '
 - name: Organisation – Join Requests
@@ -253,14 +244,25 @@ tags:
 - name: Organisation – Department Admins
   description: '**Step 4 (hierarchical organisations).** Delegate administration of a department. The
 
-    Org Admin can assign a member as Dept Admin directly, or a member can request to become
+    Org Admin, or a Dept Admin of a department above it, assigns a member as Dept Admin
 
-    admin of their own department, which an ancestor department''s admin or the Org Admin
-
-    approves.
+    directly. To ask for the role instead, see **Organisation – Department Membership**.
 
 
-    **Roles:** Org Admin, Dept Admin, Org Member
+    **Roles:** Org Admin, Dept Admin
+
+    '
+- name: Organisation – Department Membership
+  description: 'Existing members ask to join another department, as a member or as its Dept Admin, and
+
+    the Org Admin or a relevant Dept Admin approves or rejects the request. Also removes a
+
+    member from a department.
+
+
+    **Roles:** Org Member (submit, view own), Org Admin / Dept Admin (list, approve/reject,
+
+    remove)
 
     '
 - name: Organisation – Provider Roles
@@ -547,18 +549,16 @@ paths:
     $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1organizations~1{organization_id}~1hierarchy~1departments~1{department_id}~1children
   /iudx/v2/auth/organizations/{organization_id}/hierarchy/departments/{department_id}/descendants:
     $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1organizations~1{organization_id}~1hierarchy~1departments~1{department_id}~1descendants
-  /iudx/v2/auth/admin/organisations/department-requests:
-    $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1admin~1organisations~1department-requests
-  /iudx/v2/auth/organizations/{organization_id}/hierarchy/definition-requests:
-    $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1organizations~1{organization_id}~1hierarchy~1definition-requests
-  /iudx/v2/auth/organizations/{organization_id}/hierarchy/definition-requests/{request_id}:
-    $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1organizations~1{organization_id}~1hierarchy~1definition-requests~1{request_id}
   /iudx/v2/auth/organizations/{organization_id}/users/{user_id}/dept-admin:
     $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1organizations~1{organization_id}~1users~1{user_id}~1dept-admin
-  /iudx/v2/auth/organizations/{organization_id}/dept-admin-requests:
-    $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1organizations~1{organization_id}~1dept-admin-requests
-  /iudx/v2/auth/organizations/{organization_id}/dept-admin-requests/{request_id}:
-    $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1organizations~1{organization_id}~1dept-admin-requests~1{request_id}
+  /iudx/v2/auth/organizations/{organization_id}/department-membership-requests:
+    $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1organizations~1{organization_id}~1department-membership-requests
+  /iudx/v2/auth/organizations/{organization_id}/department-membership-requests/{request_id}:
+    $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1organizations~1{organization_id}~1department-membership-requests~1{request_id}
+  /iudx/v2/auth/user/organisations/department-membership-requests:
+    $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1user~1organisations~1department-membership-requests
+  /iudx/v2/auth/organisations/{id}/users/{user_id}/departments/{department_id}:
+    $ref: ../controlplane-openapi/paths/organisations.yaml#/~1iudx~1v2~1auth~1organisations~1{id}~1users~1{user_id}~1departments~1{department_id}
   /iudx/v2/auth/user/platform/provider-requests:
     $ref: ../controlplane-openapi/paths/platform-provider-requests.yaml#/~1iudx~1v2~1auth~1user~1platform~1provider-requests
   /iudx/v2/auth/admin/platform/provider-requests:

@@ -38,10 +38,6 @@ public class OrganizationDAOFactory {
         return new OrganizationApprovalDAOImpl(postgresService);
     }
 
-    public OrganizationHierarchyDefinitionRequestDAO organizationHierarchyDefinitionRequestDAO() {
-        return new OrganizationHierarchyDefinitionRequestDAOImpl(postgresService);
-    }
-
     public DepartmentMembershipRequestDAO membershipRequestDAO() {
         return new DepartmentMembershipRequestDAOImpl(postgresService);
     }

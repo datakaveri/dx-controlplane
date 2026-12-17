@@ -1,5 +1,6 @@
 package org.cdpg.dx.aaa.organization.handler;
 
+import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.RoutingContext;
 import java.util.ArrayList;
@@ -13,6 +14,7 @@ import org.cdpg.dx.aaa.organization.audit.OrganizationAuditHelper;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
 import org.cdpg.dx.aaa.organization.models.OrganisationAuditOperation;
 import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
+import org.cdpg.dx.aaa.organization.models.ProposedDepartmentNode;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
 import org.cdpg.dx.common.URNGenerator;
@@ -26,6 +28,8 @@ import org.cdpg.dx.common.util.RoutingContextHelper;
 public class OrganizationHierarchyHandler {
 
   private static final Logger LOGGER = LogManager.getLogger(OrganizationHierarchyHandler.class);
+
+  private static final String PARENT_DEPARTMENT_ID = "parentDepartmentId";
 
   private final OrganizationService organizationService;
   private final URNGenerator urnGenerator;
@@ -92,6 +96,62 @@ public class OrganizationHierarchyHandler {
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
               ResponseBuilder.sendSuccess(ctx, result, urnGenerator);
+            })
+        .onFailure(ctx::fail);
+  }
+
+  /**
+   * Org Admin: adds departments (each with optional nested sub-departments) to their own
+   * organisation, effective immediately. They go under {@code parentDepartmentId}, or at the top
+   * level when it is absent, which is also how a flat organisation gets its first departments.
+   * Responds with the created departments, parents before children.
+   */
+  public void addDepartments(RoutingContext ctx) {
+
+    UUID organizationId = ownOrganizationId(ctx);
+    if (organizationId == null) {
+      return;
+    }
+
+    UUID parentId;
+    List<ProposedDepartmentNode> departments;
+    try {
+      JsonObject body = ctx.body() == null ? null : ctx.body().asJsonObject();
+      if (body == null) {
+        ctx.fail(new DxBadRequestException("Request Body is required and must be valid JSON."));
+        return;
+      }
+      JsonArray departmentsJson = body.getJsonArray("departments");
+      if (departmentsJson == null || departmentsJson.isEmpty()) {
+        ctx.fail(new DxBadRequestException("departments is required and cannot be empty"));
+        return;
+      }
+      departments = ProposedDepartmentNode.listFromJson(departmentsJson);
+
+      String parent = body.getString(PARENT_DEPARTMENT_ID);
+      parentId = parent == null || parent.isBlank() ? null : UUID.fromString(parent.trim());
+    } catch (RuntimeException e) {
+      ctx.fail(new DxBadRequestException("Invalid request body: " + e.getMessage()));
+      return;
+    }
+
+    organizationService
+        .addDepartments(organizationId, parentId, departments)
+        .onSuccess(
+            nodes -> {
+              List<JsonObject> result =
+                  nodes.stream().map(OrganizationHierarchyNode::toJson).toList();
+
+              UserActivityAuditLogBuilder auditLogBuilder =
+                  OrganizationAuditHelper.buildOrganisationAudit(
+                      ctx,
+                      new JsonObject().put("id", organizationId.toString()),
+                      OrganisationAuditOperation.ADD_DEPARTMENTS);
+
+              CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
+
+              ResponseBuilder.sendCreated(
+                  ctx, "Departments added successfully", result, urnGenerator);
             })
         .onFailure(ctx::fail);
   }

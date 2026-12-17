@@ -149,19 +149,9 @@ public interface OrganizationService {
   Future<List<UUID>> getRequestApproverUserIds(
       UUID organizationId, UUID targetNodeId, boolean strict);
 
-  Future<OrganizationHierarchyDefinitionRequest> createHierarchyDefinitionRequest(
+  /** See {@link OrganizationHierarchyService#addDepartments}. */
+  Future<List<OrganizationHierarchyNode>> addDepartments(
       UUID organizationId, UUID parentNodeId, List<ProposedDepartmentNode> departments);
-
-  Future<PaginatedResult<OrganizationHierarchyDefinitionRequest>> getHierarchyDefinitionRequests(
-      PaginatedRequest request);
-
-  Future<OrganizationHierarchyDefinitionRequest> getHierarchyDefinitionRequestById(UUID requestId);
-
-  Future<List<OrganizationHierarchyDefinitionRequest>> getAllHierarchyDefinitionRequests(
-      UUID organizationId);
-
-  Future<OrganizationHierarchyDefinitionRequest> updateHierarchyDefinitionRequestStatus(
-      UUID requestId, Status status, String remarks);
 
   Future<OrganizationUserDepartment> assignDeptAdmin(
       UUID organizationId, UUID assignerUserId, UUID targetUserId, UUID departmentNodeId);
