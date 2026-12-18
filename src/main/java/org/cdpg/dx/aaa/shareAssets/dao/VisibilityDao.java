@@ -2,6 +2,7 @@ package org.cdpg.dx.aaa.shareAssets.dao;
 
 import io.vertx.core.Future;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import org.cdpg.dx.aaa.shareAssets.dao.model.VisibilityEntity;
 import org.cdpg.dx.common.request.PaginatedRequest;
@@ -17,6 +18,9 @@ public interface VisibilityDao {
 
   /** Paginated share records matching the request's filters (provider / org / dept listings). */
   Future<PaginatedResult<VisibilityEntity>> listShares(PaginatedRequest request);
+
+  /** Distinct item ids of the share records matching the request's filters, ignoring paging. */
+  Future<Set<String>> listSharedItemIds(PaginatedRequest request);
 
   Future<List<VisibilityEntity>> getAssetsSharedWithMe(UUID userId, String orgId);
 

@@ -14693,7 +14693,12 @@ paths:
         For a delegated call the delegator's shares are returned.
 
         Both active and revoked shares are returned unless `status` is given. Each record
-        carries the shared item's name, type and organization from the catalogue.
+        carries the shared item's name, type, organization and catalogue status from the
+        catalogue.
+
+        An item can be shared before it is verified, published or has its data uploaded. Use
+        `itemActive=true` for only shares of items that are live in the catalogue, or
+        `itemActive=false` for only those that are not.
       operationId: get-cat-v2-asset-shares-provider
       security:
         - authorization: []
@@ -14701,6 +14706,7 @@ paths:
         - $ref: '#/components/parameters/ShareStatusParam'
         - $ref: '#/components/parameters/ShareTypeParam'
         - $ref: '#/components/parameters/ShareItemIdParam'
+        - $ref: '#/components/parameters/ShareItemActiveParam'
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/SizeParam'
         - $ref: '#/components/parameters/ShareSortParam'
@@ -14768,6 +14774,7 @@ paths:
         - $ref: '#/components/parameters/ShareStatusParam'
         - $ref: '#/components/parameters/ShareTypeParam'
         - $ref: '#/components/parameters/ShareItemIdParam'
+        - $ref: '#/components/parameters/ShareItemActiveParam'
         - $ref: '#/components/parameters/ShareProviderIdParam'
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/SizeParam'
@@ -14835,6 +14842,7 @@ paths:
         - $ref: '#/components/parameters/ShareStatusParam'
         - $ref: '#/components/parameters/ShareTypeParam'
         - $ref: '#/components/parameters/ShareItemIdParam'
+        - $ref: '#/components/parameters/ShareItemActiveParam'
         - $ref: '#/components/parameters/ShareProviderIdParam'
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/SizeParam'
@@ -18974,6 +18982,18 @@ components:
       schema:
         type: string
         format: uuid
+    ShareItemActiveParam:
+      name: itemActive
+      in: query
+      description: |
+        `true`: only shares of items that are active in the catalogue -- publishStatus `ACTIVE`,
+        itemStatus `VERIFIED`, `VERIFIED-SFTP` or `VERIFIED-API` and, for DataBank and AiModel
+        items, dataUploadStatus `true` (the rule the catalogue search applies). `false`: only
+        shares of items still in the catalogue that are not active. Shares of items no longer in
+        the catalogue match neither. Omit for all shares.
+      required: false
+      schema:
+        type: boolean
     ShareSortParam:
       name: sort
       in: query
@@ -27166,6 +27186,18 @@ components:
               type: string
               format: uuid
               nullable: true
+            itemStatus:
+              type: string
+              nullable: true
+              example: VERIFIED
+            publishStatus:
+              type: string
+              nullable: true
+              example: ACTIVE
+            dataUploadStatus:
+              type: boolean
+              nullable: true
+              example: true
         visibilityType:
           type: string
           enum:
@@ -27231,6 +27263,9 @@ components:
               organization: Provider Org
               hierarchyNodeId: 5b7a1e2c-0d4f-4a7e-9a61-2b3c4d5e6f70
               ownerId: 2f945b8d-0cc8-4c5d-9a3e-53fa88e6e9b2
+              itemStatus: VERIFIED
+              publishStatus: ACTIVE
+              dataUploadStatus: true
             visibilityType: USER
             user:
               id: c43dfe14-5f4f-4b77-90e1-f9945574d226

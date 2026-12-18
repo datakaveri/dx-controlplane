@@ -22,6 +22,11 @@ public interface VisibilityService {
   /**
    * Share records matching the request's filters, enriched with user / organization / sharedBy
    * and item details. Backs the provider, org_admin and dept_admin share listings.
+   *
+   * @param itemActive {@code true} for only shares of items that are active in the catalogue
+   *     (published, verified and, where it applies, with data uploaded), {@code false} for only
+   *     shares of items that are not, {@code null} for all
    */
-  Future<PaginatedResult<VisibilityEntity>> listShares(PaginatedRequest request);
+  Future<PaginatedResult<VisibilityEntity>> listShares(
+      PaginatedRequest request, Boolean itemActive);
 }

@@ -395,6 +395,37 @@ public class QueryDecoder {
                 verifiedStatuses));
   }
 
+  /**
+   * The items among {@code ids} that are in the catalogue. With {@code activeOnly}, only those
+   * that are active, by the same rule the public search applies: published (publishStatus
+   * ACTIVE), verified (itemStatus VERIFIED, VERIFIED-SFTP or VERIFIED-API) and, for DataBank and
+   * AiModel items, with their data uploaded. Only each hit's {@code id} is returned.
+   */
+  public QueryModel getItemsAmongIdsQuery(List<String> ids, boolean activeOnly) {
+    // QueryModel TERMS takes a JsonArray (a raw List fails its String cast)
+    QueryModel idsQuery =
+        new QueryModel(QueryType.TERMS)
+            .setQueryParameters(Map.of(FIELD, ID_KEYWORD, VALUE, new JsonArray(ids)));
+
+    QueryModel boolQuery = new QueryModel(QueryType.BOOL);
+    if (activeOnly) {
+      boolQuery.setMustQueries(
+          List.of(idsQuery, buildActivePublishStatusQuery(ItemType.allTypeValues())));
+      boolQuery.setMustNotQueries(
+          List.of(
+              buildUploadStatusExclusion(ItemType.DATA_BANK.typeValues()),
+              buildUploadStatusExclusion(ItemType.AI_MODEL.typeValues())));
+    } else {
+      boolQuery.setMustQueries(List.of(idsQuery));
+    }
+
+    QueryModel query = new QueryModel();
+    query.setQueries(boolQuery);
+    query.setIncludeFields(List.of(ID));
+    query.setLimit(String.valueOf(ids.size()));
+    return query;
+  }
+
   private QueryModel buildGetParentObjectInfoQuery(QueryDecoderRequestDTO request) {
     String id = request.getId();
     String[] fields = {
