@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -14,6 +15,7 @@ import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -25,6 +27,8 @@ import org.cdpg.dx.aaa.shareAssets.service.impl.VisibilityServiceImpl;
 import org.cdpg.dx.common.request.PaginatedRequest;
 import org.cdpg.dx.common.util.PaginationInfo;
 import org.cdpg.dx.database.elastic.model.ElasticsearchResponse;
+import org.cdpg.dx.database.elastic.model.ElasticsearchSearchResult;
+import org.cdpg.dx.database.elastic.model.QueryModel;
 import org.cdpg.dx.database.elastic.service.ElasticsearchService;
 import org.cdpg.dx.database.postgres.models.PaginatedResult;
 import org.cdpg.dx.keycloak.service.KeycloakUserService;
@@ -32,6 +36,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -94,7 +99,10 @@ class VisibilityServiceImplTest {
             .put("type", new JsonArray().add("adex:DataBank"))
             .put("organization", "Acme")
             .put("organizationId", UUID.randomUUID().toString())
-            .put("ownerUserId", UUID.randomUUID().toString());
+            .put("ownerUserId", UUID.randomUUID().toString())
+            .put("itemStatus", "VERIFIED")
+            .put("publishStatus", "PENDING")
+            .put("dataUploadStatus", false);
 
     when(elasticsearchService.getSingleDocument(eq(DOC_INDEX), any()))
         .thenReturn(
@@ -103,7 +111,7 @@ class VisibilityServiceImplTest {
             Future.failedFuture("es down"));
 
     assertFutureSuccess(
-        service.listShares(anyRequest()),
+        service.listShares(anyRequest(), null),
         ctx,
         page -> {
           assertThat(page.paginationInfo()).isSameAs(pageInfo);
@@ -114,6 +122,9 @@ class VisibilityServiceImplTest {
           assertThat(item.getString("name")).isEqualTo("Rainfall");
           assertThat(item.getString("type")).isEqualTo("adex:DataBank");
           assertThat(item.getString("organization")).isEqualTo("Acme");
+          assertThat(item.getString("itemStatus")).isEqualTo("VERIFIED");
+          assertThat(item.getString("publishStatus")).isEqualTo("PENDING");
+          assertThat(item.getBoolean("dataUploadStatus")).isFalse();
           assertThat(json.get(1).getJsonObject("item")).isEqualTo(item);
 
           // A missing item and a failed lookup both leave the record without item details.
@@ -121,6 +132,125 @@ class VisibilityServiceImplTest {
           assertThat(json.get(3).containsKey("item")).isFalse();
           assertThat(json.get(3).getString("itemId")).isEqualTo(failing.toString());
         });
+  }
+
+  /**
+   * Stubs the Elasticsearch lookups: the active-only query (the one with must_not exclusions)
+   * finds {@code activeIds}, the plain existence query finds {@code existingIds}.
+   */
+  private void stubCatalogue(List<String> existingIds, List<String> activeIds) {
+    when(elasticsearchService.search(eq(DOC_INDEX), any(), any()))
+        .thenAnswer(
+            inv -> {
+              QueryModel model = inv.getArgument(1);
+              List<QueryModel> mustNot = model.getQueries().getMustNotQueries();
+              boolean activeOnly = mustNot != null && !mustNot.isEmpty();
+              List<ElasticsearchResponse> hits =
+                  (activeOnly ? activeIds : existingIds).stream()
+                      .map(id -> new ElasticsearchResponse(id, new JsonObject().put("id", id)))
+                      .toList();
+              return Future.succeededFuture(
+                  new ElasticsearchSearchResult(hits, hits.size(), null));
+            });
+  }
+
+  @Test
+  @DisplayName("listShares with itemActive=true pages only the shares of active items")
+  void listSharesOnlyActiveItems(VertxTestContext ctx) {
+    String active = UUID.randomUUID().toString();
+    String inactive = UUID.randomUUID().toString();
+    PaginatedRequest request =
+        new PaginatedRequest(2, 5, Map.of("shared_by", "p1"), List.of(), List.of(), Map.of());
+
+    when(visibilityDao.listSharedItemIds(request))
+        .thenReturn(Future.succeededFuture(new LinkedHashSet<>(List.of(active, inactive))));
+    stubCatalogue(List.of(active, inactive), List.of(active));
+    when(visibilityDao.listShares(any()))
+        .thenReturn(
+            Future.succeededFuture(new PaginatedResult<VisibilityEntity>(PaginationInfo.from(2, 5, 0), List.of())));
+
+    assertFutureSuccess(
+        service.listShares(request, true),
+        ctx,
+        page -> {
+          ArgumentCaptor<PaginatedRequest> captor = ArgumentCaptor.forClass(PaginatedRequest.class);
+          verify(visibilityDao).listShares(captor.capture());
+          PaginatedRequest narrowed = captor.getValue();
+          assertThat(narrowed.filters())
+              .containsEntry("shared_by", "p1")
+              .containsEntry("item_id", List.of(active));
+          assertThat(narrowed.page()).isEqualTo(2);
+          assertThat(narrowed.size()).isEqualTo(5);
+        });
+  }
+
+  @Test
+  @DisplayName(
+      "listShares with itemActive=false pages only the shares of items in the catalogue but not"
+          + " active")
+  void listSharesOnlyInactiveItems(VertxTestContext ctx) {
+    String active = UUID.randomUUID().toString();
+    String inactive = UUID.randomUUID().toString();
+    String deleted = UUID.randomUUID().toString();
+    PaginatedRequest request = anyRequest();
+
+    when(visibilityDao.listSharedItemIds(request))
+        .thenReturn(
+            Future.succeededFuture(new LinkedHashSet<>(List.of(active, inactive, deleted))));
+    stubCatalogue(List.of(active, inactive), List.of(active));
+    when(visibilityDao.listShares(any()))
+        .thenReturn(
+            Future.succeededFuture(new PaginatedResult<VisibilityEntity>(PaginationInfo.from(1, 10, 0), List.of())));
+
+    assertFutureSuccess(
+        service.listShares(request, false),
+        ctx,
+        page -> {
+          ArgumentCaptor<PaginatedRequest> captor = ArgumentCaptor.forClass(PaginatedRequest.class);
+          verify(visibilityDao).listShares(captor.capture());
+          assertThat(captor.getValue().filters()).containsEntry("item_id", List.of(inactive));
+        });
+  }
+
+  @Test
+  @DisplayName("listShares returns an empty page, without querying shares, when no item matches")
+  void listSharesNoMatchingItems(VertxTestContext ctx) {
+    String inactive = UUID.randomUUID().toString();
+    PaginatedRequest request = anyRequest();
+
+    when(visibilityDao.listSharedItemIds(request))
+        .thenReturn(Future.succeededFuture(new LinkedHashSet<>(List.of(inactive))));
+    stubCatalogue(List.of(inactive), List.of());
+
+    assertFutureSuccess(
+        service.listShares(request, true),
+        ctx,
+        page -> {
+          assertThat(page.data()).isEmpty();
+          assertThat(page.paginationInfo().getTotalCount()).isZero();
+          verify(visibilityDao, never()).listShares(any());
+        });
+  }
+
+  @Test
+  @DisplayName("listShares fails when the active-item lookup fails")
+  void listSharesActiveLookupFails(VertxTestContext ctx) {
+    PaginatedRequest request = anyRequest();
+    when(visibilityDao.listSharedItemIds(request))
+        .thenReturn(Future.succeededFuture(new LinkedHashSet<>(List.of("x"))));
+    when(elasticsearchService.search(eq(DOC_INDEX), any(), any()))
+        .thenReturn(Future.failedFuture("es down"));
+
+    service
+        .listShares(request, true)
+        .onComplete(
+            ctx.failing(
+                err ->
+                    ctx.verify(
+                        () -> {
+                          verify(visibilityDao, never()).listShares(any());
+                          ctx.completeNow();
+                        })));
   }
 
   @Test
