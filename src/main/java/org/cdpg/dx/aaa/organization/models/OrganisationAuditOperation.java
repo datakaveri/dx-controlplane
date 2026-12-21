@@ -28,6 +28,7 @@ public enum OrganisationAuditOperation
   UPDATE_PLATFORM_PROVIDER_REQUEST("Update platform provider role request"),
   GET_HIERARCHY_NODES("Get organisation hierarchy nodes"),
   ADD_DEPARTMENTS("Add departments to organisation"),
+  DELETE_DEPARTMENT("Delete a department and its sub-departments"),
   ASSIGN_DEPT_ADMIN("Assign department admin"),
   REQUEST_DEPT_MEMBERSHIP("Request to join a department as member or department admin"),
   GET_DEPT_MEMBERSHIP_REQUESTS("Get department membership requests"),

@@ -1189,4 +1189,13 @@ public class ItemServiceImpl implements ItemService {
         .createDocuments(deletedDocsIndex, List.of(queryModel))
         .mapEmpty();
   }
+
+  @Override
+  public Future<Integer> countItemsInDepartments(String organizationId, List<String> departmentIds) {
+    if (departmentIds == null || departmentIds.isEmpty()) {
+      return Future.succeededFuture(0);
+    }
+    return elasticsearchService.count(
+        docIndex, new QueryDecoder().getItemsInDepartmentsQuery(organizationId, departmentIds));
+  }
 }

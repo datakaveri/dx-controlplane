@@ -9,12 +9,14 @@ import java.util.UUID;
 import org.cdpg.dx.aaa.item.service.ItemService;
 import org.cdpg.dx.aaa.organization.dao.OrganizationDAOFactory;
 import org.cdpg.dx.aaa.organization.models.*;
+import org.cdpg.dx.aaa.organization.service.impl.DepartmentServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.DeptAdminServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationApprovalPolicyImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationApprovalServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationLifecycleServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationMembershipServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.ProviderRoleServiceImpl;
+import org.cdpg.dx.aaa.organization.util.DepartmentTree;
 import org.cdpg.dx.common.request.PaginatedRequest;
 import org.cdpg.dx.database.postgres.models.PaginatedResult;
 import org.cdpg.dx.keycloak.service.KeycloakUserService;
@@ -27,6 +29,7 @@ public class OrganizationServiceImpl implements OrganizationService {
   private final OrganizationHierarchyService organizationHierarchyService;
   private final OrganizationApprovalService organizationApprovalService;
   private final DeptAdminService deptAdminService;
+  private final DepartmentService departmentService;
 
   public OrganizationServiceImpl(
       OrganizationLifecycleService lifecycle,
@@ -39,6 +42,7 @@ public class OrganizationServiceImpl implements OrganizationService {
     this.organizationHierarchyService = organizationHierarchyService;
     this.organizationApprovalService = null;
     this.deptAdminService = null;
+    this.departmentService = null;
   }
 
   public OrganizationServiceImpl(
@@ -86,6 +90,12 @@ public class OrganizationServiceImpl implements OrganizationService {
     this.providerRole = providerRoleImpl;
     this.organizationApprovalService = organizationApprovalServiceImpl;
     this.deptAdminService = deptAdminServiceImpl;
+    this.departmentService =
+        new DepartmentServiceImpl(
+            organizationHierarchyService,
+            factory.organizationHierarchyNodeDAO(),
+            factory.organizationUserDepartmentDAO(),
+            itemService);
   }
 
   // ============ Organization Lifecycle (create requests, CRUD on orgs) ============
@@ -338,6 +348,16 @@ public class OrganizationServiceImpl implements OrganizationService {
   @Override
   public Future<ProviderRoleRequest> getPlatformProviderRoleRequestByUserId(UUID userId) {
     return providerRole.getPlatformProviderRoleRequestByUserId(userId);
+  }
+
+  @Override
+  public Future<Map<UUID, DepartmentTree>> getDepartmentTrees(Collection<UUID> organizationIds) {
+    return departmentService.getDepartmentTrees(organizationIds);
+  }
+
+  @Override
+  public Future<DepartmentDeletion> deleteDepartment(UUID organizationId, UUID departmentId) {
+    return departmentService.deleteDepartment(organizationId, departmentId);
   }
 
   @Override

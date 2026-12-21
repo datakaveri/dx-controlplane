@@ -61,7 +61,16 @@ public class OrganizationHierarchyServiceImpl implements OrganizationHierarchySe
 
   @Override
   public Future<List<OrganizationHierarchyNode>> getChildren(UUID organizationId, UUID parentId) {
-    return hierarchyNodeDAO.getChildren(organizationId, parentId);
+    return hierarchyNodeDAO
+        .getByIdAndOrganizationId(parentId, organizationId)
+        .compose(
+            node -> {
+              if (node == null) {
+                return Future.failedFuture(new DxNotFoundException("Department not found"));
+              }
+
+              return hierarchyNodeDAO.getChildren(organizationId, parentId);
+            });
   }
 
   @Override

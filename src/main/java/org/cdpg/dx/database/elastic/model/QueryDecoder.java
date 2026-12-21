@@ -395,6 +395,37 @@ public class QueryDecoder {
                 verifiedStatuses));
   }
 
+  /**
+   * The items among {@code ids} that are in the catalogue. With {@code activeOnly}, only those
+   * that are active, by the same rule the public search applies: published (publishStatus
+   * ACTIVE), verified (itemStatus VERIFIED, VERIFIED-SFTP or VERIFIED-API) and, for DataBank and
+   * AiModel items, with their data uploaded. Only each hit's {@code id} is returned.
+   */
+  public QueryModel getItemsAmongIdsQuery(List<String> ids, boolean activeOnly) {
+    // QueryModel TERMS takes a JsonArray (a raw List fails its String cast)
+    QueryModel idsQuery =
+        new QueryModel(QueryType.TERMS)
+            .setQueryParameters(Map.of(FIELD, ID_KEYWORD, VALUE, new JsonArray(ids)));
+
+    QueryModel boolQuery = new QueryModel(QueryType.BOOL);
+    if (activeOnly) {
+      boolQuery.setMustQueries(
+          List.of(idsQuery, buildActivePublishStatusQuery(ItemType.allTypeValues())));
+      boolQuery.setMustNotQueries(
+          List.of(
+              buildUploadStatusExclusion(ItemType.DATA_BANK.typeValues()),
+              buildUploadStatusExclusion(ItemType.AI_MODEL.typeValues())));
+    } else {
+      boolQuery.setMustQueries(List.of(idsQuery));
+    }
+
+    QueryModel query = new QueryModel();
+    query.setQueries(boolQuery);
+    query.setIncludeFields(List.of(ID));
+    query.setLimit(String.valueOf(ids.size()));
+    return query;
+  }
+
   private QueryModel buildGetParentObjectInfoQuery(QueryDecoderRequestDTO request) {
     String id = request.getId();
     String[] fields = {
@@ -479,6 +510,31 @@ public class QueryDecoder {
     filterQueries.add(new QueryModel(QueryType.TERMS, termsParams));
 
     return buildBooleanQuery(filterQueries);
+  }
+
+  /**
+   * Items of the organisation owned by any of the given departments, for counting. Items with no
+   * hierarchyNodeId (owned by the organisation itself) never match.
+   */
+  public QueryModel getItemsInDepartmentsQuery(String orgId, List<String> nodeIds) {
+    QueryModel boolQuery =
+        new QueryModel(QueryType.BOOL)
+            .setMustQueries(
+                List.of(
+                    new QueryModel(QueryType.TERM)
+                        .setQueryParameters(
+                            Map.of(FIELD, ORGANIZATION_ID_KEYWORD, VALUE, orgId)),
+                    // QueryModel TERMS takes a JsonArray (a raw List fails its String cast)
+                    new QueryModel(QueryType.TERMS)
+                        .setQueryParameters(
+                            Map.of(
+                                FIELD,
+                                "hierarchyNodeId" + KEYWORD_KEY,
+                                VALUE,
+                                new JsonArray(nodeIds)))));
+    QueryModel query = new QueryModel();
+    query.setQueries(boolQuery);
+    return query;
   }
 
   public QueryModel getItemIdOwnerIdQueryModel(String itemId, String ownerId) {
