@@ -50,4 +50,7 @@ public interface ItemService {
     Future<Boolean> isItemNameExists(String name);
 
     Future<Void> backupDeletedItem(Item itemSnapshot);
+
+    /** Number of the organisation's catalogue items owned by any of the given departments. */
+    Future<Integer> countItemsInDepartments(String organizationId, List<String> departmentIds);
 }

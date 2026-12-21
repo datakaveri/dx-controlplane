@@ -251,6 +251,12 @@ public class OrganizationController implements ApiController {
         .handler(hierarchyHandler::getHierarchyNode);
 
     routerBuilder
+        .operation(OP_DELETE_ORG_HIERARCHY_NODE)
+        .handler(auditingHandler::handleApiAudit)
+        .handler(orgAdminAccess)
+        .handler(hierarchyHandler::deleteDepartment);
+
+    routerBuilder
         .operation(OP_GET_ORG_HIERARCHY_NODE_CHILDREN)
         .handler(auditingHandler::handleApiAudit)
         .handler(orgAdminAccess)

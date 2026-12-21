@@ -31,6 +31,9 @@ ShareRecord:
         organization: { type: string, nullable: true }
         hierarchyNodeId: { type: string, format: uuid, nullable: true }
         ownerId: { type: string, format: uuid, nullable: true }
+        itemStatus: { type: string, nullable: true, example: VERIFIED }
+        publishStatus: { type: string, nullable: true, example: ACTIVE }
+        dataUploadStatus: { type: boolean, nullable: true, example: true }
     visibilityType:
       type: string
       enum:
@@ -93,6 +96,9 @@ ShareListResponse:
           organization: Provider Org
           hierarchyNodeId: 5b7a1e2c-0d4f-4a7e-9a61-2b3c4d5e6f70
           ownerId: 2f945b8d-0cc8-4c5d-9a3e-53fa88e6e9b2
+          itemStatus: VERIFIED
+          publishStatus: ACTIVE
+          dataUploadStatus: true
         visibilityType: USER
         user:
           id: c43dfe14-5f4f-4b77-90e1-f9945574d226

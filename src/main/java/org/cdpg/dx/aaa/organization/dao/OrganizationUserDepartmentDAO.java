@@ -3,7 +3,9 @@ package org.cdpg.dx.aaa.organization.dao;
 import io.vertx.core.Future;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
+import org.cdpg.dx.aaa.organization.models.DepartmentCounts;
 import org.cdpg.dx.aaa.organization.models.OrganizationUserDepartment;
 import org.cdpg.dx.database.postgres.base.dao.BaseDAO;
 
@@ -18,6 +20,12 @@ public interface OrganizationUserDepartmentDAO extends BaseDAO<OrganizationUserD
 
   /** Distinct members of any of the given departments. */
   Future<List<UUID>> getUserIdsInNodes(UUID organizationId, Collection<String> nodeIds);
+
+  /**
+   * Admin and user counts of every department of the given organisations that has members, keyed
+   * by department id, in one query. Departments without members are absent.
+   */
+  Future<Map<UUID, DepartmentCounts>> countsByDepartment(Collection<UUID> organizationIds);
 
   /** Every dept_admin membership in the organisation. */
   Future<List<OrganizationUserDepartment>> getDeptAdmins(UUID organizationId);
