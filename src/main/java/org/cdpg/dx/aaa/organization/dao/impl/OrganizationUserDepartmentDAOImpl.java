@@ -7,12 +7,15 @@ import static org.cdpg.dx.aaa.organization.config.Constants.USER_ID;
 
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
+import io.vertx.core.json.JsonObject;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.cdpg.dx.aaa.organization.config.Constants;
 import org.cdpg.dx.aaa.organization.dao.OrganizationUserDepartmentDAO;
+import org.cdpg.dx.aaa.organization.models.DepartmentCounts;
 import org.cdpg.dx.aaa.organization.models.OrganizationUserDepartment;
 import org.cdpg.dx.aaa.organization.models.Role;
 import org.cdpg.dx.database.postgres.base.dao.AbstractBaseDAO;
@@ -48,6 +51,42 @@ public class OrganizationUserDepartmentDAOImpl extends AbstractBaseDAO<Organizat
             organizationId.toString(),
             USER_ID,
             userIds.stream().map(UUID::toString).distinct().toList()));
+  }
+
+  @Override
+  public Future<Map<UUID, DepartmentCounts>> countsByDepartment(Collection<UUID> organizationIds) {
+    if (organizationIds == null || organizationIds.isEmpty()) {
+      return Future.succeededFuture(Map.of());
+    }
+    // One row per (user, department); a dept_admin is a single row with role dept_admin.
+    String sql =
+        """
+            SELECT node_id,
+                   count(*) FILTER (WHERE role = 'dept_admin') AS admin_count,
+                   count(*) AS user_count
+            FROM organization_user_departments
+            WHERE organization_id = ANY(string_to_array($1, ',')::uuid[])
+            GROUP BY node_id
+            """;
+    JsonArray params =
+        new JsonArray()
+            .add(String.join(",", organizationIds.stream().map(UUID::toString).distinct().toList()));
+
+    return postgresService
+        .executeQuery(sql, params)
+        .map(
+            result -> {
+              Map<UUID, DepartmentCounts> counts = new HashMap<>();
+              for (Object row : result.getRows()) {
+                JsonObject json = (JsonObject) row;
+                counts.put(
+                    UUID.fromString(json.getString("node_id")),
+                    new DepartmentCounts(
+                        json.getNumber("admin_count").intValue(),
+                        json.getNumber("user_count").intValue()));
+              }
+              return counts;
+            });
   }
 
   @Override

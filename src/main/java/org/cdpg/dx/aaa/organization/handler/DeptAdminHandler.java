@@ -26,6 +26,7 @@ import org.cdpg.dx.aaa.organization.models.Role;
 import org.cdpg.dx.aaa.organization.models.Status;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.aaa.organization.util.DepartmentPaths;
+import org.cdpg.dx.aaa.organization.util.DepartmentTree;
 import org.cdpg.dx.aaa.user.service.UserService;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
 import org.cdpg.dx.common.URNGenerator;
@@ -160,7 +161,7 @@ public class DeptAdminHandler {
                       ctx, request.toJson(), OrganisationAuditOperation.REQUEST_DEPT_MEMBERSHIP);
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
-              withUserAndDepartment(
+              withUserAndRequestDepartment(
                       request.toJson(), organizationId, dxUser.sub(), departmentId)
                   .onSuccess(result -> ResponseBuilder.sendSuccess(ctx, result, urnGenerator));
             })
@@ -240,7 +241,7 @@ public class DeptAdminHandler {
         .getMembershipRequests(request)
         .compose(
             result ->
-                departmentPaths(organizationId)
+                departmentTree(organizationId)
                     .compose(
                         departments ->
                             userService.enrichWithUser(
@@ -276,10 +277,10 @@ public class DeptAdminHandler {
         .getUserMembershipRequests(dxUser.sub())
         .compose(
             requests ->
-                Future.all(departmentPaths(organizationId), findUserDetails(dxUser.sub()))
+                Future.all(departmentTree(organizationId), findUserDetails(dxUser.sub()))
                     .map(
                         all -> {
-                          DepartmentPaths departments = all.resultAt(0);
+                          DepartmentTree departments = all.resultAt(0);
                           JsonObject user = all.resultAt(1);
                           return requests.stream()
                                 .filter(r -> r.organizationId().equals(organizationId))
@@ -357,6 +358,34 @@ public class DeptAdminHandler {
         .map(nodesByOrg -> new DepartmentPaths(nodesByOrg.getOrDefault(organizationId, List.of())));
   }
 
+  /** The organisation's departments, nested, with admin and user counts. */
+  private Future<DepartmentTree> departmentTree(UUID organizationId) {
+    return organizationService
+        .getDepartmentTrees(List.of(organizationId))
+        .map(trees -> trees.getOrDefault(organizationId, DepartmentTree.empty()));
+  }
+
+  /**
+   * {@code json} plus {@code "user"} and the request's {@code "department"} with its nested
+   * hierarchy, as the membership request listings show it. Used after the request is saved, so
+   * this never fails: details that cannot be looked up are left out.
+   */
+  private Future<JsonObject> withUserAndRequestDepartment(
+      JsonObject json, UUID organizationId, UUID userId, UUID departmentId) {
+    Future<DepartmentTree> departments =
+        departmentTree(organizationId)
+            .otherwise(
+                err -> {
+                  LOGGER.warn("Departments not found for response: {}", err.getMessage());
+                  return DepartmentTree.empty();
+                });
+    return Future.all(departments, findUserDetails(userId))
+        .map(
+            all ->
+                addUser(
+                    all.<DepartmentTree>resultAt(0).addTo(json, departmentId), all.resultAt(1)));
+  }
+
   /**
    * {@code json} plus {@code "user"} and {@code "department"} details. Used after the change is
    * already saved, so this never fails: details that cannot be looked up are left out.
@@ -402,9 +431,9 @@ public class DeptAdminHandler {
         .put("email", user.email());
   }
 
-  /** The request plus {@code "department"} (name and hierarchy). */
+  /** The request plus {@code "department"} (name and nested hierarchy). */
   static JsonObject toJsonWithDepartment(
-      DepartmentMembershipRequest request, DepartmentPaths departments) {
+      DepartmentMembershipRequest request, DepartmentTree departments) {
     return departments.addTo(request.toJson(), request.requestedNodeId());
   }
 

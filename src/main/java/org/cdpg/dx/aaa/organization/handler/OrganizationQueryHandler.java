@@ -16,6 +16,7 @@ import org.cdpg.dx.aaa.organization.models.OrganisationAuditOperation;
 import org.cdpg.dx.aaa.organization.models.Organization;
 import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
+import org.cdpg.dx.aaa.organization.util.DepartmentTree;
 import org.cdpg.dx.auditing.model.ActivityAuditLogBuilder;
 import org.cdpg.dx.auditing.model.AuditLog;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
@@ -121,13 +122,13 @@ public class OrganizationQueryHandler {
             });
   }
 
-  /** The organization's departments as {id, name, path}, ordered by path; empty when flat. */
+  /**
+   * The organization's departments nested under {@code subDepartments}, without member counts:
+   * these endpoints are open to every signed-in user. Empty when flat.
+   */
   private static JsonArray departmentsJson(
       Map<UUID, List<OrganizationHierarchyNode>> departmentsByOrg, UUID orgId) {
-    JsonArray departments = new JsonArray();
-    departmentsByOrg
-        .getOrDefault(orgId, List.of())
-        .forEach(node -> departments.add(node.toDepartmentSummaryJson()));
-    return departments;
+    return new JsonArray(
+        new DepartmentTree(departmentsByOrg.getOrDefault(orgId, List.of()), Map.of()).outline());
   }
 }

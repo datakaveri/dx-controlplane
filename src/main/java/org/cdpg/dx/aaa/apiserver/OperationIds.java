@@ -82,6 +82,7 @@ public final class OperationIds {
   public static final String OP_GET_ORG_HIERARCHY_NODES = "get-auth-v2-organisation-hierarchy-departments";
   public static final String OP_ADD_ORG_DEPARTMENTS = "post-auth-v2-organisation-hierarchy-departments";
   public static final String OP_GET_ORG_HIERARCHY_NODE = "get-auth-v2-organisation-hierarchy-department";
+  public static final String OP_DELETE_ORG_HIERARCHY_NODE = "delete-auth-v2-organisation-hierarchy-department";
   public static final String OP_GET_ORG_HIERARCHY_NODE_CHILDREN = "get-auth-v2-organisation-hierarchy-department-children";
   public static final String OP_GET_ORG_HIERARCHY_NODE_DESCENDANTS = "get-auth-v2-organisation-hierarchy-department-descendants";
 

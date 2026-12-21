@@ -1,6 +1,8 @@
 package org.cdpg.dx.aaa.organization.service;
 
 
+import org.cdpg.dx.aaa.organization.models.DepartmentDeletion;
+import org.cdpg.dx.aaa.organization.util.DepartmentTree;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import java.util.Collection;
@@ -148,6 +150,12 @@ public interface OrganizationService {
   /** See {@link DeptAdminService#getApproverUserIds}. */
   Future<List<UUID>> getRequestApproverUserIds(
       UUID organizationId, UUID targetNodeId, boolean strict);
+
+  /** See {@link DepartmentService#getDepartmentTrees}. */
+  Future<Map<UUID, DepartmentTree>> getDepartmentTrees(Collection<UUID> organizationIds);
+
+  /** See {@link DepartmentService#deleteDepartment}. */
+  Future<DepartmentDeletion> deleteDepartment(UUID organizationId, UUID departmentId);
 
   /** See {@link OrganizationHierarchyService#addDepartments}. */
   Future<List<OrganizationHierarchyNode>> addDepartments(

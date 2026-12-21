@@ -22,7 +22,9 @@ import java.util.Map;
 import java.util.UUID;
 import org.cdpg.dx.aaa.organization.audit.OrganizationAuditHelper;
 import org.cdpg.dx.aaa.organization.models.DepartmentMembershipRequest;
+import org.cdpg.dx.aaa.organization.models.DepartmentCounts;
 import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
+import org.cdpg.dx.aaa.organization.util.DepartmentTree;
 import org.cdpg.dx.aaa.organization.models.OrganizationUserDepartment;
 import org.cdpg.dx.aaa.organization.models.Role;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
@@ -96,6 +98,17 @@ class DeptAdminHandlerResponseTest {
                     List.of(
                         new OrganizationHierarchyNode(
                             finance, orgId, null, "Finance", 1, "finance", null, null)))));
+    // Membership requests show their department nested, with counts.
+    when(organizationService.getDepartmentTrees(List.of(orgId)))
+        .thenReturn(
+            Future.succeededFuture(
+                Map.of(
+                    orgId,
+                    new DepartmentTree(
+                        List.of(
+                            new OrganizationHierarchyNode(
+                                finance, orgId, null, "Finance", 1, "finance", null, null)),
+                        Map.of(finance, new DepartmentCounts(1, 3))))));
     DxUser alice = mockUser();
     when(userService.getUserInfoByID(userId)).thenReturn(Future.succeededFuture(alice));
   }
@@ -138,6 +151,15 @@ class DeptAdminHandlerResponseTest {
     assertThat(json.getJsonObject("department").getString("name")).isEqualTo("Finance");
   }
 
+  /** The request's department with its hierarchy nested, as the request listings show it. */
+  private void assertNestedDepartment(JsonObject json) {
+    JsonObject hierarchy = json.getJsonObject("department").getJsonObject("hierarchy");
+    assertThat(hierarchy.getString("id")).isEqualTo(finance.toString());
+    assertThat(hierarchy.getInteger("adminCount")).isEqualTo(1);
+    assertThat(hierarchy.getInteger("userCount")).isEqualTo(3);
+    assertThat(hierarchy.getJsonArray("subDepartments")).isEmpty();
+  }
+
   @Test
   void createdRequestHasUserAndDepartment() {
     when(organizationService.createMembershipRequest(orgId, userId, finance, Role.USER, null))
@@ -147,6 +169,7 @@ class DeptAdminHandlerResponseTest {
 
     JsonObject json = (JsonObject) sent();
     assertDetails(json);
+    assertNestedDepartment(json);
     assertThat(json.getString("user_id")).isEqualTo(userId.toString());
   }
 
@@ -155,7 +178,7 @@ class DeptAdminHandlerResponseTest {
     when(organizationService.createMembershipRequest(orgId, userId, finance, Role.USER, null))
         .thenReturn(Future.succeededFuture(request()));
     when(userService.getUserInfoByID(userId)).thenReturn(Future.failedFuture("keycloak down"));
-    when(organizationService.getHierarchyNodesByOrganizationIds(any()))
+    when(organizationService.getDepartmentTrees(any()))
         .thenReturn(Future.failedFuture("db down"));
 
     handler.createMembershipRequest(ctx);
@@ -190,6 +213,8 @@ class DeptAdminHandlerResponseTest {
 
     handler.getUserMembershipRequests(ctx);
 
-    assertDetails((JsonObject) ((List<?>) sent()).getFirst());
+    JsonObject json = (JsonObject) ((List<?>) sent()).getFirst();
+    assertDetails(json);
+    assertNestedDepartment(json);
   }
 }

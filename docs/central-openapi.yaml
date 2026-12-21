@@ -9307,6 +9307,10 @@ paths:
         Returns all organisation join requests submitted by the currently authenticated user.
         This is a non-paginated list.
 
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -9354,16 +9358,40 @@ paths:
                     department:
                       id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                       name: Data Services
-                      hierarchy:
-                        - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                          name: Google
-                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                          name: Engineering
-                        - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                          name: Platform
-                        - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                          name: Data Services
                       path: google.engineering.platform.data_services
+                      hierarchy:
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
         '401':
           description: Unauthorized
           content:
@@ -9455,6 +9483,10 @@ paths:
         The caller's organisation ID (from token) must match the `{id}` path parameter.
         Results are enriched with user role information.
 
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -9521,16 +9553,40 @@ paths:
                     department:
                       id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                       name: Data Services
-                      hierarchy:
-                        - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                          name: Google
-                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                          name: Engineering
-                        - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                          name: Platform
-                        - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                          name: Data Services
                       path: google.engineering.platform.data_services
+                      hierarchy:
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
                     roles:
                       - consumer
                     account_enabled: true
@@ -9548,12 +9604,24 @@ paths:
                     department:
                       id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
                       name: Payments
-                      hierarchy:
-                        - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                          name: Finance
-                        - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
-                          name: Payments
                       path: finance.payments
+                      hierarchy:
+                        id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
+                        name: Finance
+                        path: finance
+                        level: 1
+                        createdAt: '2026-11-22T14:05:47.902117'
+                        adminCount: 1
+                        userCount: 3
+                        subDepartments:
+                          - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
+                            name: Payments
+                            path: finance.payments
+                            level: 2
+                            createdAt: '2026-11-22T14:05:47.902117'
+                            adminCount: 0
+                            userCount: 2
+                            subDepartments: []
                     roles:
                       - consumer
                     account_enabled: true
@@ -9749,6 +9817,10 @@ paths:
         department are left out: only someone above that department can approve them.
         Such requests for sub-departments are included.
 
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -9814,14 +9886,40 @@ paths:
                     department:
                       id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
                       name: Platform
-                      hierarchy:
-                        - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                          name: Google
-                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                          name: Engineering
-                        - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                          name: Platform
                       path: google.engineering.platform
+                      hierarchy:
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
                     roles:
                       - consumer
                     account_enabled: true
@@ -9841,16 +9939,40 @@ paths:
                     department:
                       id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                       name: Data Services
-                      hierarchy:
-                        - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                          name: Google
-                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                          name: Engineering
-                        - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                          name: Platform
-                        - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                          name: Data Services
                       path: google.engineering.platform.data_services
+                      hierarchy:
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
                     roles:
                       - consumer
                     account_enabled: true
@@ -10079,6 +10201,11 @@ paths:
         Returns a filtered view — sensitive fields (certificate, PAN card paths) are excluded.
         Accessible by any authenticated user.
 
+        `departments` is open to every signed-in user so that they can pick one to join; it
+        carries no member counts.
+
+        **Breaking change:** `departments` used to be a flat list with `parentId`.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -10142,18 +10269,11 @@ paths:
                         departments:
                           type: array
                           description: |
-                            The organisation's departments as a flat list ordered by `path` (the ltree path,
-                            e.g. `engineering.data_platform`). Empty for an organisation without a hierarchy.
+                            The organisation's top-level departments, sub-departments nested under
+                            `subDepartments`, ordered by `path` at every level. Empty for an organisation
+                            without departments.
                           items:
-                            type: object
-                            properties:
-                              id:
-                                type: string
-                                format: uuid
-                              name:
-                                type: string
-                              path:
-                                type: string
+                            $ref: '#/components/schemas/DepartmentOutlineNode'
                   paginationInfo:
                     $ref: '#/components/schemas/PaginationInfo'
               example:
@@ -10169,34 +10289,36 @@ paths:
                     createdAt: '2025-06-04T10:54:53.301846'
                     updatedAt: '2025-06-04T10:54:53.301846'
                     departments:
-                      - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                        name: Google
-                        path: google
-                        level: 1
-                      - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                        name: Engineering
-                        path: google.engineering
-                        level: 2
-                        parentId: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                      - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                        name: Platform
-                        path: google.engineering.platform
-                        level: 3
-                        parentId: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                      - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                        name: Data Services
-                        path: google.engineering.platform.data_services
-                        level: 4
-                        parentId: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
                       - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
                         name: Finance
                         path: finance
                         level: 1
-                      - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
-                        name: Payments
-                        path: finance.payments
-                        level: 2
-                        parentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
+                        subDepartments:
+                          - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
+                            name: Payments
+                            path: finance.payments
+                            level: 2
+                            subDepartments: []
+                      - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    subDepartments: []
                   - id: 8d7e6f5a-4b3c-4d2e-9f1a-0b9c8d7e6f5a
                     orgName: Northwind Logistics
                     entityType: private
@@ -10420,6 +10542,11 @@ paths:
         Returns the full details of a specific organisation by its UUID.
         Accessible by any authenticated user.
 
+        `departments` is open to every signed-in user so that they can pick one to join; it
+        carries no member counts.
+
+        **Breaking change:** `departments` used to be a flat list with `parentId`.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -10480,18 +10607,11 @@ paths:
                       departments:
                         type: array
                         description: |
-                          The organisation's departments as a flat list ordered by `path` (the ltree path,
-                          e.g. `engineering.data_platform`). Empty for an organisation without a hierarchy.
+                          The organisation's top-level departments, sub-departments nested under
+                          `subDepartments`, ordered by `path` at every level. Empty for an organisation
+                          without departments.
                         items:
-                          type: object
-                          properties:
-                            id:
-                              type: string
-                              format: uuid
-                            name:
-                              type: string
-                            path:
-                              type: string
+                          $ref: '#/components/schemas/DepartmentOutlineNode'
               example:
                 type: urn:dx:controlPlane:success
                 title: Success
@@ -10508,34 +10628,36 @@ paths:
                   createdAt: '2025-06-04T10:54:53.301846'
                   updatedAt: '2025-06-04T10:54:53.301846'
                   departments:
-                    - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                      name: Google
-                      path: google
-                      level: 1
-                    - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                      name: Engineering
-                      path: google.engineering
-                      level: 2
-                      parentId: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                    - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                      name: Platform
-                      path: google.engineering.platform
-                      level: 3
-                      parentId: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                    - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                      name: Data Services
-                      path: google.engineering.platform.data_services
-                      level: 4
-                      parentId: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
                     - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
                       name: Finance
                       path: finance
                       level: 1
-                    - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
-                      name: Payments
-                      path: finance.payments
-                      level: 2
-                      parentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
+                      subDepartments:
+                        - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
+                          name: Payments
+                          path: finance.payments
+                          level: 2
+                          subDepartments: []
+                    - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                      name: Google
+                      path: google
+                      level: 1
+                      subDepartments:
+                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                          name: Engineering
+                          path: google.engineering
+                          level: 2
+                          subDepartments:
+                            - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                              name: Platform
+                              path: google.engineering.platform
+                              level: 3
+                              subDepartments:
+                                - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                  name: Data Services
+                                  path: google.engineering.platform.data_services
+                                  level: 4
+                                  subDepartments: []
         '401':
           description: Unauthorized
           content:
@@ -11660,12 +11782,22 @@ paths:
     get:
       tags:
         - Organisation – Departments
-      summary: Get all organisation departments
+      summary: Get all organisation departments (Org Admin)
       operationId: get-auth-v2-organisation-hierarchy-departments
       description: |
-        Returns all departments configured for the specified organisation.
+        Returns the organisation's departments as a tree: each top-level department with its
+        sub-departments nested under `subDepartments`, to any depth, ordered by path at every
+        level. A department without sub-departments has an empty `subDepartments`.
 
-        The departments are returned in hierarchy path order.
+        Each department carries `adminCount` (its dept_admins) and `userCount` (users who
+        belong to it directly, its dept_admins included; members of a sub-department are
+        counted there). An organisation without departments returns an empty `result`.
+
+        Restricted to the org_admin of the organisation; the caller's organisation ID must
+        match the `{organization_id}` path parameter.
+
+        **Breaking change:** this used to be a flat list of departments carrying
+        `organizationId`, `parentId` and `updatedAt`.
 
         **Log Type:** `USER_ACTION`
       security:
@@ -11678,7 +11810,7 @@ paths:
             --header 'Authorization: Bearer <your-token>'
       responses:
         '200':
-          description: List of organisation departments
+          description: The organisation's top-level departments, sub-departments nested
           content:
             application/json:
               schema:
@@ -11693,57 +11825,59 @@ paths:
                   result:
                     type: array
                     items:
-                      $ref: '#/components/schemas/OrganizationDepartment'
+                      $ref: '#/components/schemas/DepartmentTreeNode'
               example:
                 type: urn:dx:controlPlane:success
                 title: Success
                 result:
-                  - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    name: Google
-                    level: 1
-                    path: google
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                    name: Engineering
-                    level: 2
-                    path: google.engineering
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                    name: Platform
-                    level: 3
-                    path: google.engineering.platform
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                    name: Data Services
-                    level: 4
-                    path: google.engineering.platform.data_services
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
                   - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
                     name: Finance
-                    level: 1
                     path: finance
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    name: Payments
-                    level: 2
-                    path: finance.payments
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
+                    level: 1
+                    createdAt: '2026-11-22T14:05:47.902117'
+                    adminCount: 1
+                    userCount: 3
+                    subDepartments:
+                      - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
+                        name: Payments
+                        path: finance.payments
+                        level: 2
+                        createdAt: '2026-11-22T14:05:47.902117'
+                        adminCount: 0
+                        userCount: 2
+                        subDepartments: []
+                  - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                    name: Google
+                    path: google
+                    level: 1
+                    createdAt: '2026-11-20T09:30:12.418503'
+                    adminCount: 1
+                    userCount: 2
+                    subDepartments:
+                      - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                        name: Engineering
+                        path: google.engineering
+                        level: 2
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 6
+                        subDepartments:
+                          - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                            name: Platform
+                            path: google.engineering.platform
+                            level: 3
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 0
+                            userCount: 3
+                            subDepartments:
+                              - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                name: Data Services
+                                path: google.engineering.platform.data_services
+                                level: 4
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 4
+                                subDepartments: []
         '401':
           description: Unauthorized
           content:
@@ -11786,6 +11920,13 @@ paths:
         - Names must be non-blank and unique among siblings, including departments that already
           exist at the same place.
         - There is no depth limit in the API; the UI limits trees to 4 levels.
+
+        Returns only the created departments, nested under `subDepartments` in the same shape as
+        the organisation's department listing. Their counts are 0. Departments added below an
+        existing one are at the top of `result`; the existing parent is not repeated.
+
+        **Breaking change:** `result` used to be a flat list of departments carrying
+        `organizationId`, `parentId` and `updatedAt`.
 
         **Log Type:** `USER_ACTION`
       security:
@@ -11847,7 +11988,7 @@ paths:
                         - name: Internal Audit
       responses:
         '201':
-          description: The created departments, parents before children
+          description: The created departments, sub-departments nested
           content:
             application/json:
               schema:
@@ -11865,28 +12006,28 @@ paths:
                   result:
                     type: array
                     items:
-                      $ref: '#/components/schemas/OrganizationDepartment'
+                      $ref: '#/components/schemas/DepartmentTreeNode'
               example:
                 type: urn:dx:controlPlane:success
                 title: Success
                 detail: Departments added successfully
                 result:
                   - id: 7c6e3d1a-9f7b-4a8e-8d4c-3b2a1f0e9d8c
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
                     name: Audit
-                    level: 2
                     path: finance.audit
+                    level: 2
                     createdAt: '2026-12-17T09:30:00.000000'
-                    updatedAt: '2026-12-17T09:30:00.000000'
-                  - id: 8d7f4e2b-0a8c-4b9f-9e5d-4c3b2a1f0e9d
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 7c6e3d1a-9f7b-4a8e-8d4c-3b2a1f0e9d8c
-                    name: Internal Audit
-                    level: 3
-                    path: finance.audit.internal_audit
-                    createdAt: '2026-12-17T09:30:00.000000'
-                    updatedAt: '2026-12-17T09:30:00.000000'
+                    adminCount: 0
+                    userCount: 0
+                    subDepartments:
+                      - id: 8d7f4e2b-0a8c-4b9f-9e5d-4c3b2a1f0e9d
+                        name: Internal Audit
+                        path: finance.audit.internal_audit
+                        level: 3
+                        createdAt: '2026-12-17T09:30:00.000000'
+                        adminCount: 0
+                        userCount: 0
+                        subDepartments: []
         '400':
           description: Bad Request - Missing or empty departments, a blank or repeated name, or an invalid id
           content:
@@ -11932,20 +12073,23 @@ paths:
       summary: Get my department and its sub-departments (Dept Admin)
       operationId: get-auth-v2-organisation-hierarchy-my-department
       description: |
-        Returns the department the caller administers followed by all of its
-        sub-departments, ordered by path (parents precede children). The caller's
-        organisation ID must match the `{organization_id}` path parameter.
+        Returns the departments the caller administers, each with all of its sub-departments
+        nested under `subDepartments` -- the same shape, counts included, as the
+        organisation-level listing. A department the caller administers that lies below
+        another one they administer appears only nested there. The caller's organisation ID
+        must match the `{organization_id}` path parameter.
 
         Restricted to `dept_admin` users -- the org_admin uses the organisation-level
-        endpoint instead. Results cover the department the caller administers and
-        all of its sub-departments.
+        endpoint instead.
+
+        **Breaking change:** this used to be a flat list in path order.
 
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
       responses:
         '200':
-          description: List of organisation departments
+          description: The departments the caller administers, sub-departments nested
           content:
             application/json:
               schema:
@@ -11960,35 +12104,35 @@ paths:
                   result:
                     type: array
                     items:
-                      $ref: '#/components/schemas/OrganizationDepartment'
+                      $ref: '#/components/schemas/DepartmentTreeNode'
               example:
                 type: urn:dx:controlPlane:success
                 title: Success
                 result:
                   - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
                     name: Engineering
-                    level: 2
                     path: google.engineering
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                    name: Platform
-                    level: 3
-                    path: google.engineering.platform
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                    name: Data Services
-                    level: 4
-                    path: google.engineering.platform.data_services
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
+                    level: 2
+                    createdAt: '2026-11-20T09:30:12.418503'
+                    adminCount: 1
+                    userCount: 6
+                    subDepartments:
+                      - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                        name: Platform
+                        path: google.engineering.platform
+                        level: 3
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 0
+                        userCount: 3
+                        subDepartments:
+                          - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                            name: Data Services
+                            path: google.engineering.platform.data_services
+                            level: 4
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 0
+                            userCount: 4
+                            subDepartments: []
         '401':
           description: Unauthorized
           content:
@@ -12088,6 +12232,131 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotFound'
+    delete:
+      tags:
+        - Organisation – Departments
+      summary: Delete a department and its sub-departments (Org Admin)
+      operationId: delete-auth-v2-organisation-hierarchy-department
+      description: |
+        Deletes the department identified by `department_id` together with all of its
+        sub-departments, in one step.
+
+        Refused with `409 Conflict`, deleting nothing, while:
+        - any user belongs to the department or one of its sub-departments (as a member
+          or dept_admin) -- remove them from the department first; or
+        - any catalogue item is owned by the department or one of its sub-departments --
+          move or delete the items first.
+
+        On deletion:
+        - pending organisation join requests and pending provider-role requests for any of
+          the deleted departments are rejected (counted in the response);
+        - department membership requests for them are removed;
+        - decided join and provider-role requests are kept, without their department.
+
+        Restricted to the org_admin of the organisation; the caller's organisation ID must
+        match the `{organization_id}` path parameter. No request body.
+
+        **Log Type:** `USER_ACTION`
+      security:
+        - authorization: []
+      x-codeSamples:
+        - lang: cURL
+          label: Delete department
+          source: |
+            curl --location --request DELETE 'https://${HOSTNAME}/iudx/v2/auth/organizations/3fa85f64-5717-4562-b3fc-2c963f66afa6/hierarchy/departments/3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e' \
+            --header 'Authorization: Bearer <your-token>'
+      responses:
+        '200':
+          description: |
+            Department and its sub-departments deleted. In the example, Platform and Data
+            Services are deleted once their 7 users have been removed; Rahul Verma's pending
+            request to administer Data Services is rejected.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    example: urn:dx:controlPlane:success
+                  title:
+                    type: string
+                    example: Department deleted successfully
+                  result:
+                    $ref: '#/components/schemas/DepartmentDeletionResult'
+              example:
+                type: urn:dx:controlPlane:success
+                title: Department deleted successfully
+                result:
+                  deletedDepartmentIds:
+                    - 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                    - 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                  rejectedJoinRequests: 1
+                  rejectedProviderRequests: 0
+        '400':
+          description: Bad Request - `organization_id` or `department_id` is not a UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BadRequest'
+              example:
+                type: urn:dx:controlPlane:badRequest
+                title: Bad Request
+                detail: Invalid organization ID or department ID
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+        '403':
+          description: Forbidden - Caller is not the org_admin of this organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Forbidden'
+              examples:
+                notOrgAdmin:
+                  summary: Caller is not an org_admin
+                  value:
+                    type: urn:dx:controlPlane:forbidden
+                    title: Forbidden
+                    detail: User does not have the required role.
+                otherOrganisation:
+                  summary: Department of another organisation
+                  value:
+                    type: urn:dx:controlPlane:forbidden
+                    title: Forbidden
+                    detail: The org id of the user and the path parameter are not same
+        '404':
+          description: Not Found - No such department in the organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFound'
+              example:
+                type: urn:dx:controlPlane:notFound
+                title: Not Found
+                detail: Department not found
+        '409':
+          description: Conflict - Users belong to, or catalogue items are owned by, the department or one of its sub-departments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                hasUsers:
+                  summary: Users belong to it or a sub-department
+                  value:
+                    type: urn:dx:controlPlane:conflict
+                    title: Conflict
+                    detail: 'Department ''Platform'' cannot be deleted: 7 users belong to it or its sub-departments. Remove them from the department first.'
+                hasItems:
+                  summary: Catalogue items are owned by it or a sub-department
+                  value:
+                    type: urn:dx:controlPlane:conflict
+                    title: Conflict
+                    detail: 'Department ''Platform'' cannot be deleted: 2 catalogue items are owned by it or its sub-departments. Move or delete them first.'
   /iudx/v2/auth/organizations/{organization_id}/hierarchy/departments/{department_id}/children:
     parameters:
       - name: organization_id
@@ -12453,6 +12722,10 @@ paths:
 
         The caller's organisation (from token) must match `{organization_id}`.
 
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -12542,14 +12815,38 @@ paths:
                     name: Data Services
                     path: google.engineering.platform.data_services
                     hierarchy:
-                      - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                        name: Google
-                      - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                        name: Engineering
-                      - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                        name: Platform
-                      - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                        name: Data Services
+                      id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                      name: Google
+                      path: google
+                      level: 1
+                      createdAt: '2026-11-20T09:30:12.418503'
+                      adminCount: 1
+                      userCount: 2
+                      subDepartments:
+                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                          name: Engineering
+                          path: google.engineering
+                          level: 2
+                          createdAt: '2026-11-20T09:30:12.418503'
+                          adminCount: 1
+                          userCount: 6
+                          subDepartments:
+                            - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                              name: Platform
+                              path: google.engineering.platform
+                              level: 3
+                              createdAt: '2026-11-20T09:30:12.418503'
+                              adminCount: 0
+                              userCount: 3
+                              subDepartments:
+                                - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                  name: Data Services
+                                  path: google.engineering.platform.data_services
+                                  level: 4
+                                  createdAt: '2026-11-20T09:30:12.418503'
+                                  adminCount: 0
+                                  userCount: 4
+                                  subDepartments: []
         '400':
           description: Bad Request - departmentId missing or invalid, departmentRole not member or dept_admin, or additionalInfo not a JSON object
           content:
@@ -12597,6 +12894,10 @@ paths:
 
         Each row carries the requested `department` (id, name, hierarchy, path)
         and the requester's Keycloak roles.
+
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
 
         **Log Type:** `USER_ACTION`
       security:
@@ -12682,16 +12983,40 @@ paths:
                     department:
                       id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                       name: Data Services
-                      hierarchy:
-                        - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                          name: Google
-                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                          name: Engineering
-                        - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                          name: Platform
-                        - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                          name: Data Services
                       path: google.engineering.platform.data_services
+                      hierarchy:
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
                     roles:
                       - consumer
                     account_enabled: true
@@ -12845,6 +13170,10 @@ paths:
         organisation, newest first, each with the requested `department`.
         Returns an empty list when the caller belongs to no organisation.
 
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -12893,10 +13222,40 @@ paths:
                     department:
                       id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                       name: Data Services
+                      path: google.engineering.platform.data_services
                       hierarchy:
-                        - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                          name: Data Services
-                      path: data_services
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
         '401':
           description: Unauthorized
           content:
@@ -26877,45 +27236,90 @@ components:
           type: string
           format: date-time
           description: Timestamp when the request was last updated
-    DepartmentRef:
+    DepartmentTreeNode:
       type: object
       description: |
-        A department and its place in the organisation's tree, from the top-level
-        department down to this one. Absent when no department applies.
+        A department with all of its sub-departments nested under `subDepartments`, to any
+        depth. The same shape is used by every department listing and by the `hierarchy` of
+        a join or department membership request.
       properties:
         id:
           type: string
           format: uuid
+          example: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+        name:
+          type: string
+          example: Engineering
+        path:
+          type: string
+          description: |
+            The department's ltree path as stored: each level's name lowercased with
+            non-alphanumerics replaced by `_`, joined with `.`.
+          example: google.engineering
+        level:
+          type: integer
+          minimum: 1
+          description: Depth in the tree; top-level departments are 1.
+          example: 2
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-11-20T09:30:12.418503'
+        adminCount:
+          type: integer
+          minimum: 0
+          description: Number of dept_admins of this department.
+          example: 1
+        userCount:
+          type: integer
+          minimum: 0
+          description: |
+            Number of users who belong to this department directly, its dept_admins included.
+            Members of sub-departments are counted on the sub-department, not here.
+          example: 6
+        subDepartments:
+          type: array
+          description: The department's direct sub-departments, each nested the same way. Empty for a department without any.
+          items:
+            $ref: '#/components/schemas/DepartmentTreeNode'
+      required:
+        - id
+        - name
+        - path
+        - level
+        - createdAt
+        - adminCount
+        - userCount
+        - subDepartments
+    RequestDepartment:
+      type: object
+      description: |
+        The department a join or department membership request is for, with its place in
+        the organisation's tree. Absent when the request names no department.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
         name:
           type: string
           example: Data Services
         path:
           type: string
-          description: |
-            The department's ltree path as stored: each level's name lowercased with
-            non-alphanumerics replaced by `_`, joined with `.`. Use `hierarchy` for
-            display names.
           example: google.engineering.platform.data_services
         hierarchy:
-          type: array
-          description: Departments from the top-level one down to this one (inclusive).
-          items:
-            type: object
-            properties:
-              id:
-                type: string
-                format: uuid
-              name:
-                type: string
-          example:
-            - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-              name: Google
-            - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-              name: Engineering
-            - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-              name: Platform
-            - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-              name: Data Services
+          allOf:
+            - $ref: '#/components/schemas/DepartmentTreeNode'
+          description: |
+            The chain from the top-level department down to the requested one, nested: the
+            top-level department, whose `subDepartments` hold only the next department on the
+            way down, and so on to the requested department, whose own sub-departments are all
+            listed.
+      required:
+        - id
+        - name
+        - path
+        - hierarchy
     OrgJoinRequestItem:
       type: object
       description: |
@@ -26974,7 +27378,7 @@ components:
             Free-form details the UI sent as `additionalInfo` with the request (for example a
             `purpose` for an Admin request), returned unchanged. Absent when none was sent.
         department:
-          $ref: '#/components/schemas/DepartmentRef'
+          $ref: '#/components/schemas/RequestDepartment'
         requested_at:
           type: string
           format: date-time
@@ -26983,6 +27387,75 @@ components:
           type: string
           format: date-time
           description: Timestamp when the request was processed; absent while pending
+    DepartmentOutlineNode:
+      type: object
+      description: |
+        A department with its sub-departments nested under `subDepartments`, without member
+        counts, as shown to every signed-in user.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+        name:
+          type: string
+          example: Engineering
+        path:
+          type: string
+          example: google.engineering
+        level:
+          type: integer
+          minimum: 1
+          example: 2
+        subDepartments:
+          type: array
+          items:
+            $ref: '#/components/schemas/DepartmentOutlineNode'
+      required:
+        - id
+        - name
+        - path
+        - level
+        - subDepartments
+    DepartmentRef:
+      type: object
+      description: |
+        A department and its place in the organisation's tree, from the top-level
+        department down to this one. Absent when no department applies.
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Data Services
+        path:
+          type: string
+          description: |
+            The department's ltree path as stored: each level's name lowercased with
+            non-alphanumerics replaced by `_`, joined with `.`. Use `hierarchy` for
+            display names.
+          example: google.engineering.platform.data_services
+        hierarchy:
+          type: array
+          description: Departments from the top-level one down to this one (inclusive).
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+          example:
+            - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+              name: Google
+            - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+              name: Engineering
+            - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+              name: Platform
+            - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+              name: Data Services
     OrgUserItem:
       type: object
       description: A member of an organisation as returned by the user list endpoints. Keys are snake_case.
@@ -27136,6 +27609,27 @@ components:
         - path
         - createdAt
         - updatedAt
+    DepartmentDeletionResult:
+      type: object
+      properties:
+        deletedDepartmentIds:
+          type: array
+          description: The deleted department and all of its sub-departments.
+          items:
+            type: string
+            format: uuid
+        rejectedJoinRequests:
+          type: integer
+          minimum: 0
+          description: Pending organisation join requests for any of them, now rejected.
+        rejectedProviderRequests:
+          type: integer
+          minimum: 0
+          description: Pending provider-role requests for any of them, now rejected.
+      required:
+        - deletedDepartmentIds
+        - rejectedJoinRequests
+        - rejectedProviderRequests
     DepartmentMemberDetails:
       type: object
       description: |
@@ -27195,8 +27689,8 @@ components:
           $ref: '#/components/schemas/DepartmentMemberDetails'
         department:
           allOf:
-            - $ref: '#/components/schemas/DepartmentRef'
-          description: The requested department, with its path.
+            - $ref: '#/components/schemas/RequestDepartment'
+          description: The requested department, with its nested hierarchy.
     ShareUser:
       type: object
       description: A user resolved from Keycloak. Name/email fields are null if the lookup fails.
