@@ -512,6 +512,31 @@ public class QueryDecoder {
     return buildBooleanQuery(filterQueries);
   }
 
+  /**
+   * Items of the organisation owned by any of the given departments, for counting. Items with no
+   * hierarchyNodeId (owned by the organisation itself) never match.
+   */
+  public QueryModel getItemsInDepartmentsQuery(String orgId, List<String> nodeIds) {
+    QueryModel boolQuery =
+        new QueryModel(QueryType.BOOL)
+            .setMustQueries(
+                List.of(
+                    new QueryModel(QueryType.TERM)
+                        .setQueryParameters(
+                            Map.of(FIELD, ORGANIZATION_ID_KEYWORD, VALUE, orgId)),
+                    // QueryModel TERMS takes a JsonArray (a raw List fails its String cast)
+                    new QueryModel(QueryType.TERMS)
+                        .setQueryParameters(
+                            Map.of(
+                                FIELD,
+                                "hierarchyNodeId" + KEYWORD_KEY,
+                                VALUE,
+                                new JsonArray(nodeIds)))));
+    QueryModel query = new QueryModel();
+    query.setQueries(boolQuery);
+    return query;
+  }
+
   public QueryModel getItemIdOwnerIdQueryModel(String itemId, String ownerId) {
     List<QueryModel> filterQueries = buildIdTermQuery(itemId);
 

@@ -18,7 +18,7 @@ import org.cdpg.dx.aaa.organization.models.OrganizationJoinRequest;
 import org.cdpg.dx.aaa.organization.models.Role;
 import org.cdpg.dx.aaa.organization.models.Status;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
-import org.cdpg.dx.aaa.organization.util.DepartmentPaths;
+import org.cdpg.dx.aaa.organization.util.DepartmentTree;
 import org.cdpg.dx.aaa.user.service.UserService;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
 import org.cdpg.dx.common.URNGenerator;
@@ -259,7 +259,7 @@ public class OrganizationJoinRequestHandler {
       .getOrganizationPendingJoinRequests(request)
       .compose(
         result ->
-          departmentPaths(result.data())
+          departmentTrees(result.data())
             .compose(departments -> userService
             .enrichWithUserRoles(
               result.data(),
@@ -295,7 +295,7 @@ public class OrganizationJoinRequestHandler {
         .getOrganizationJoinRequestsByUser(userId)
         .compose(
             requests ->
-                departmentPaths(requests)
+                departmentTrees(requests)
                     .map(
                         departments ->
                             requests.stream()
@@ -320,8 +320,12 @@ public class OrganizationJoinRequestHandler {
             });
   }
 
-  /** Departments of every organisation the requests belong to, fetched in one query. */
-  private Future<DepartmentPaths> departmentPaths(List<OrganizationJoinRequest> requests) {
+  /**
+   * Department trees of every organisation the requests name a department in, keyed by
+   * organisation id; loaded together whatever the number of organisations.
+   */
+  private Future<Map<UUID, DepartmentTree>> departmentTrees(
+      List<OrganizationJoinRequest> requests) {
     List<UUID> orgIds =
         requests.stream()
             .filter(request -> request.requestedNodeId() != null)
@@ -329,20 +333,19 @@ public class OrganizationJoinRequestHandler {
             .distinct()
             .toList();
     if (orgIds.isEmpty()) {
-      return Future.succeededFuture(new DepartmentPaths(List.of()));
+      return Future.succeededFuture(Map.of());
     }
-    return organizationService
-        .getHierarchyNodesByOrganizationIds(orgIds)
-        .map(
-            nodesByOrg ->
-                new DepartmentPaths(
-                    nodesByOrg.values().stream().flatMap(List::stream).toList()));
+    return organizationService.getDepartmentTrees(orgIds);
   }
 
-  /** The request plus {@code "department"} (name and hierarchy) when one was selected. */
+  /**
+   * The request plus {@code "department"} (name and nested hierarchy) when one was selected.
+   */
   private static JsonObject toJsonWithDepartment(
-      OrganizationJoinRequest request, DepartmentPaths departments) {
-    return departments.addTo(request.toJson(), request.requestedNodeId());
+      OrganizationJoinRequest request, Map<UUID, DepartmentTree> departments) {
+    return departments
+        .getOrDefault(request.organizationId(), DepartmentTree.empty())
+        .addTo(request.toJson(), request.requestedNodeId());
   }
 
   public void deleteUserJoinOrganisationRequests(RoutingContext ctx) {

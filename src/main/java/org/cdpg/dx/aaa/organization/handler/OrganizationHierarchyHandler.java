@@ -5,21 +5,24 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.ext.web.RoutingContext;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
+import java.util.Map;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cdpg.dx.aaa.organization.audit.OrganizationAuditHelper;
+import org.cdpg.dx.aaa.organization.models.DepartmentDeletion;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
 import org.cdpg.dx.aaa.organization.models.OrganisationAuditOperation;
 import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
 import org.cdpg.dx.aaa.organization.models.ProposedDepartmentNode;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
+import org.cdpg.dx.aaa.organization.util.DepartmentTree;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
 import org.cdpg.dx.common.URNGenerator;
 import org.cdpg.dx.common.exception.DxBadRequestException;
 import org.cdpg.dx.common.exception.DxForbiddenException;
+import org.cdpg.dx.common.exception.DxNotFoundException;
 import org.cdpg.dx.common.model.DxUser;
 import org.cdpg.dx.common.response.ResponseBuilder;
 import org.cdpg.dx.common.util.CpRoutingContextHelper;
@@ -73,6 +76,10 @@ public class OrganizationHierarchyHandler {
     }
   }
 
+  /**
+   * Org Admin: the organisation's departments as a tree -- each top-level department with its
+   * sub-departments nested under {@code subDepartments}, and admin / user counts on each.
+   */
   public void getHierarchyNodes(RoutingContext ctx) {
 
     UUID organizationId = ownOrganizationId(ctx);
@@ -81,13 +88,11 @@ public class OrganizationHierarchyHandler {
     }
 
     organizationService
-        .getHierarchyNodes(organizationId)
+        .getDepartmentTrees(List.of(organizationId))
         .onSuccess(
-            nodes -> {
+            trees -> {
               List<JsonObject> result =
-                  nodes.stream()
-                      .map(OrganizationHierarchyNode::toJson)
-                      .collect(Collectors.toList());
+                  trees.getOrDefault(organizationId, DepartmentTree.empty()).forest();
 
               UserActivityAuditLogBuilder auditLogBuilder =
                   OrganizationAuditHelper.buildOrganisationAudit(
@@ -139,8 +144,8 @@ public class OrganizationHierarchyHandler {
         .addDepartments(organizationId, parentId, departments)
         .onSuccess(
             nodes -> {
-              List<JsonObject> result =
-                  nodes.stream().map(OrganizationHierarchyNode::toJson).toList();
+              // Just created, so nobody belongs to them yet: every count is 0.
+              List<JsonObject> result = new DepartmentTree(nodes, Map.of()).forest();
 
               UserActivityAuditLogBuilder auditLogBuilder =
                   OrganizationAuditHelper.buildOrganisationAudit(
@@ -157,8 +162,9 @@ public class OrganizationHierarchyHandler {
   }
 
   /**
-   * Dept Admin: the department the caller administers plus all of its sub-departments
-   * (ordered by path, so parents precede children). Only reachable by a dept_admin.
+   * Dept Admin: the departments the caller administers, each with all of its sub-departments
+   * nested under {@code subDepartments}, and admin / user counts on each. One administered inside
+   * another appears only nested there. Only reachable by a dept_admin.
    */
   public void getDepartmentHierarchy(RoutingContext ctx) {
 
@@ -177,22 +183,15 @@ public class OrganizationHierarchyHandler {
       return;
     }
 
-    // Every department the caller administers, with everything below them.
-    Set<UUID> inScope = Set.copyOf(deptAdminScope.nodeIds());
-
     organizationService
-        .getHierarchyNodesByOrganizationIds(List.of(organizationId))
+        .getDepartmentTrees(List.of(organizationId))
         .map(
-            nodesByOrg ->
-                nodesByOrg.getOrDefault(organizationId, List.of()).stream()
-                    .filter(node -> inScope.contains(node.id()))
-                    .toList())
+            trees ->
+                trees
+                    .getOrDefault(organizationId, DepartmentTree.empty())
+                    .forest(deptAdminScope.adminOfNodeIds()))
         .onSuccess(
-            nodes -> {
-              List<JsonObject> result =
-                  nodes.stream()
-                      .map(OrganizationHierarchyNode::toJson)
-                      .collect(Collectors.toList());
+            result -> {
 
               UserActivityAuditLogBuilder auditLogBuilder =
                   OrganizationAuditHelper.buildOrganisationAudit(
@@ -203,6 +202,50 @@ public class OrganizationHierarchyHandler {
               ResponseBuilder.sendSuccess(ctx, result, urnGenerator);
             })
         .onFailure(ctx::fail);
+  }
+
+  /**
+   * Org Admin: deletes a department of their own organisation together with all of its
+   * sub-departments. Refused with 409 while any user belongs to one of them or any catalogue item
+   * is owned by one of them; pending join and provider-role requests for them are rejected.
+   */
+  public void deleteDepartment(RoutingContext ctx) {
+
+    UUID organizationId = ownOrganizationId(ctx);
+    if (organizationId == null) {
+      return;
+    }
+    UUID departmentId = departmentId(ctx);
+    if (departmentId == null) {
+      return;
+    }
+
+    organizationService
+        .deleteDepartment(organizationId, departmentId)
+        .onSuccess(
+            deletion -> {
+              UserActivityAuditLogBuilder auditLogBuilder =
+                  OrganizationAuditHelper.buildOrganisationAudit(
+                      ctx,
+                      new JsonObject()
+                          .put("id", organizationId.toString())
+                          .put("departmentId", departmentId.toString()),
+                      OrganisationAuditOperation.DELETE_DEPARTMENT);
+              CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
+
+              ResponseBuilder.sendSuccess(
+                  ctx, "Department deleted successfully", deletionJson(deletion), urnGenerator);
+            })
+        .onFailure(ctx::fail);
+  }
+
+  static JsonObject deletionJson(DepartmentDeletion deletion) {
+    return new JsonObject()
+        .put(
+            "deletedDepartmentIds",
+            new JsonArray(deletion.deletedDepartmentIds().stream().map(UUID::toString).toList()))
+        .put("rejectedJoinRequests", deletion.rejectedJoinRequests())
+        .put("rejectedProviderRequests", deletion.rejectedProviderRequests());
   }
 
   public void getHierarchyNode(RoutingContext ctx) {
@@ -220,6 +263,11 @@ public class OrganizationHierarchyHandler {
         .getHierarchyNode(organizationId, nodeId)
         .onSuccess(
             node -> {
+              if (node == null) {
+                ctx.fail(new DxNotFoundException("Department not found"));
+                return;
+              }
+
               UserActivityAuditLogBuilder auditLogBuilder =
                   OrganizationAuditHelper.buildOrganisationAudit(
                       ctx, node.toJson(), OrganisationAuditOperation.GET);
