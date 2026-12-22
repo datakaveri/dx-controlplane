@@ -30,8 +30,18 @@ public final class CreditRequestAuditLogHelper {
     JsonObject body,
     CreditRequestAuditOperation operation
   ) {
+    return buildAudit(ctx, body, operation, null);
+  }
 
-    return AuditLogHelper.createBaseAudit(ctx)
+  /** As above, with the record's context (see DashboardAuditContext); null keeps it empty. */
+  public static UserActivityAuditLogBuilder buildAudit(
+    RoutingContext ctx,
+    JsonObject body,
+    CreditRequestAuditOperation operation,
+    JsonObject context
+  ) {
+
+    UserActivityAuditLogBuilder.Builder builder = AuditLogHelper.createBaseAudit(ctx)
       .withLogType("COMPUTE")
       .withOriginServer("AAA")
       .withAction(operation.value())
@@ -50,8 +60,11 @@ public final class CreditRequestAuditLogHelper {
           ? BigDecimal.valueOf(body.getDouble(AMOUNT))
           : null
 
-      )
-      .build();
+      );
+    if (context != null) {
+      builder.withContext(context);
+    }
+    return builder.build();
   }
 
 

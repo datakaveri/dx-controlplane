@@ -32,6 +32,8 @@ import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.aaa.organization.util.DepartmentPaths;
 import org.cdpg.dx.aaa.user.service.UserService;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext.Event;
 import org.cdpg.dx.common.URNGenerator;
 import org.cdpg.dx.common.model.DxUser;
 import org.cdpg.dx.common.util.RoutingContextHelper;
@@ -390,7 +392,11 @@ public class OrganizationUserHandler {
                                   OrganizationAuditHelper.buildOrganisationAudit(
                                       ctx,
                                       new JsonObject().put(ID, userId.toString()),
-                                      OrganisationAuditOperation.DELETE_USER);
+                                      OrganisationAuditOperation.DELETE_USER,
+                                      DashboardAuditContext.event(Event.ORG_MEMBER_REMOVED)
+                                          .userId(userId)
+                                          .organizationId(orgId)
+                                          .toJson());
                               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
                               ResponseBuilder.sendSuccess(

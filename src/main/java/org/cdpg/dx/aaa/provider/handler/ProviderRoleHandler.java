@@ -25,6 +25,8 @@ import org.cdpg.dx.aaa.organization.models.Status;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.aaa.user.service.UserService;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext.Event;
 import org.cdpg.dx.common.exception.DxBadRequestException;
 import org.cdpg.dx.common.model.DxUser;
 import org.cdpg.dx.common.util.RoutingContextHelper;
@@ -117,7 +119,16 @@ public class ProviderRoleHandler {
             requests -> {
               UserActivityAuditLogBuilder auditLogBuilder =
                   OrganizationAuditHelper.buildOrganisationAudit(
-                      ctx, requests.toJson(), OrganisationAuditOperation.REQUEST_PROVIDER_ROLE);
+                      ctx,
+                      requests.toJson(),
+                      OrganisationAuditOperation.REQUEST_PROVIDER_ROLE,
+                      DashboardAuditContext.event(Event.of(Event.PROVIDER_REQUEST, Event.CREATED))
+                          .requestId(requests.id())
+                          .status(Status.PENDING.getStatus())
+                          .requesterId(requests.userId())
+                          .organizationId(requests.orgId())
+                          .nodeId(requests.requestedNodeId())
+                          .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
               ResponseBuilder.sendSuccess(ctx, "Provider role request submitted successfully", urnGenerator);
@@ -153,7 +164,13 @@ public class ProviderRoleHandler {
                   OrganizationAuditHelper.buildOrganisationAudit(
                       ctx,
                       requests.toJson(),
-                      OrganisationAuditOperation.REQUEST_PLATFORM_PROVIDER_ROLE);
+                      OrganisationAuditOperation.REQUEST_PLATFORM_PROVIDER_ROLE,
+                      DashboardAuditContext.event(
+                              Event.of(Event.PLATFORM_PROVIDER_REQUEST, Event.CREATED))
+                          .requestId(requests.id())
+                          .status(Status.PENDING.getStatus())
+                          .requesterId(requests.userId())
+                          .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
               ResponseBuilder.sendSuccess(ctx, "Provider role request submitted successfully", urnGenerator);
@@ -184,15 +201,25 @@ public class ProviderRoleHandler {
                   || !existing.orgId().toString().equals(dxUser.organisationId())) {
                 return Future.failedFuture(new DxNotFoundException("No request found with given ID"));
               }
-              return organizationService.updateProviderRequestStatus(reqId, status, dxUser.sub());
+              return organizationService
+                  .updateProviderRequestStatus(reqId, status, dxUser.sub())
+                  .map(v -> existing);
             })
         .onSuccess(
-            v -> {
+            existing -> {
               UserActivityAuditLogBuilder auditLogBuilder =
                   OrganizationAuditHelper.buildOrganisationAudit(
                       ctx,
                       new JsonObject().put(ID, reqId.toString()),
-                      OrganisationAuditOperation.UPDATE_PROVIDER_REQUEST);
+                      OrganisationAuditOperation.UPDATE_PROVIDER_REQUEST,
+                      DashboardAuditContext.event(
+                              Event.decided(Event.PROVIDER_REQUEST, status.getStatus()))
+                          .requestId(reqId)
+                          .status(status.getStatus())
+                          .requesterId(existing.userId())
+                          .organizationId(existing.orgId())
+                          .nodeId(existing.requestedNodeId())
+                          .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
               emailComposer
@@ -412,7 +439,13 @@ public class ProviderRoleHandler {
                   OrganizationAuditHelper.buildOrganisationAudit(
                       ctx,
                       new JsonObject().put(ID, request.id().toString()),
-                      OrganisationAuditOperation.DELETE_PENDING_PROVIDER_REQUEST);
+                      OrganisationAuditOperation.DELETE_PENDING_PROVIDER_REQUEST,
+                      DashboardAuditContext.event(Event.of(Event.PROVIDER_REQUEST, Event.DELETED))
+                          .requestId(request.id())
+                          .requesterId(request.userId())
+                          .organizationId(request.orgId())
+                          .nodeId(request.requestedNodeId())
+                          .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
               ResponseBuilder.sendSuccess(
@@ -493,7 +526,13 @@ public class ProviderRoleHandler {
             org -> {
               UserActivityAuditLogBuilder auditLogBuilder =
                   OrganizationAuditHelper.buildOrganisationAudit(
-                      ctx, new JsonObject(), OrganisationAuditOperation.REQUEST_PROVIDER_ROLE);
+                      ctx,
+                      new JsonObject(),
+                      OrganisationAuditOperation.REQUEST_PROVIDER_ROLE,
+                      DashboardAuditContext.event(Event.PROVIDER_ROLE_GRANTED)
+                          .userId(providerRoleRequest.userId())
+                          .organizationId(providerRoleRequest.orgId())
+                          .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
               ResponseBuilder.sendSuccess(ctx, "Provider role granted successfully", urnGenerator);
@@ -566,7 +605,12 @@ public class ProviderRoleHandler {
                   OrganizationAuditHelper.buildOrganisationAudit(
                       ctx,
                       new JsonObject().put(ID, request.id().toString()),
-                      OrganisationAuditOperation.DELETE_PENDING_PROVIDER_REQUEST);
+                      OrganisationAuditOperation.DELETE_PENDING_PROVIDER_REQUEST,
+                      DashboardAuditContext.event(
+                              Event.of(Event.PLATFORM_PROVIDER_REQUEST, Event.DELETED))
+                          .requestId(request.id())
+                          .requesterId(request.userId())
+                          .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
               ResponseBuilder.sendSuccess(
@@ -624,13 +668,32 @@ public class ProviderRoleHandler {
 
     organizationService
         .updateProviderRequestStatus(reqId, status, dxUser.sub())
+        .compose(
+            v ->
+                organizationService
+                    .getProviderRequestById(reqId)
+                    .map(request -> request == null ? null : request.userId())
+                    .otherwise(
+                        err -> {
+                          LOGGER.warn(
+                              "Audit requester lookup failed for platform provider request {}: {}",
+                              reqId,
+                              err.getMessage());
+                          return null;
+                        }))
         .onSuccess(
-            v -> {
+            requesterId -> {
               UserActivityAuditLogBuilder auditLogBuilder =
                   OrganizationAuditHelper.buildOrganisationAudit(
                       ctx,
                       new JsonObject().put(ID, reqId.toString()),
-                      OrganisationAuditOperation.UPDATE_PLATFORM_PROVIDER_REQUEST);
+                      OrganisationAuditOperation.UPDATE_PLATFORM_PROVIDER_REQUEST,
+                      DashboardAuditContext.event(
+                              Event.decided(Event.PLATFORM_PROVIDER_REQUEST, status.getStatus()))
+                          .requestId(reqId)
+                          .status(status.getStatus())
+                          .requesterId(requesterId)
+                          .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
               emailComposer

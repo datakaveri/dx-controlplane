@@ -72,6 +72,7 @@ import org.cdpg.dx.aaa.item.service.ItemService;
 import org.cdpg.dx.aaa.item.util.GetItemRequest;
 import org.cdpg.dx.acl.accessRequest.dao.AccessRequestDao;
 import org.cdpg.dx.acl.accessRequest.dao.config.DbConstants;
+import org.cdpg.dx.acl.accessRequest.dao.model.AccessRequestDto;
 import org.cdpg.dx.acl.accessRequest.dao.model.AssetType;
 import org.cdpg.dx.acl.accessRequest.dao.model.Status;
 import org.cdpg.dx.acl.policy.dao.PolicyDao;
@@ -793,7 +794,7 @@ public class PolicyServiceImpl implements PolicyService {
   }
 
   @Override
-  public Future<Void> deActivatePolicy(
+  public Future<AccessRequestDto> deActivatePolicy(
       String policyId, DxUser user, List<String> deptScopedNodeIds) {
 
     return policyDao
@@ -882,7 +883,7 @@ public class PolicyServiceImpl implements PolicyService {
             });
   }
 
-  private Future<Void> deactivatePolicyLifecycle(UUID policyId, UUID requestId) {
+  private Future<AccessRequestDto> deactivatePolicyLifecycle(UUID policyId, UUID requestId) {
 
     return accessRuleDao
         .updateStatusByPolicyId(policyId, IN_ACTIVE)
@@ -892,7 +893,7 @@ public class PolicyServiceImpl implements PolicyService {
                 LOGGER.debug(
                     "Policy {} is not associated with an access request. Skipping request status update.",
                     policyId);
-                return Future.succeededFuture();
+                return Future.<AccessRequestDto>succeededFuture();
               }
 
               Map<String, Object> conditions = Map.of(DB_REQUEST_ID, requestId.toString());
@@ -915,8 +916,7 @@ public class PolicyServiceImpl implements PolicyService {
                           LOGGER.error(
                               "Failed to update access request {} status to REVOKED.",
                               requestId,
-                              err))
-                  .mapEmpty();
+                              err));
             });
   }
 

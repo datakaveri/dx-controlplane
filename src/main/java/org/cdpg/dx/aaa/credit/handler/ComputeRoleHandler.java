@@ -15,6 +15,8 @@ import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.aaa.user.service.UserService;
 import org.cdpg.dx.auditing.model.AuditLog;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext.Event;
 import org.cdpg.dx.common.URNGenerator;
 import org.cdpg.dx.common.exception.*;
 import org.cdpg.dx.common.request.PaginatedRequest;
@@ -91,7 +93,22 @@ public class ComputeRoleHandler {
                   Status.PENDING,
                   existingComputeRole.approvedBy()
                 )
-                .map(updated -> true);
+                .map(updated -> {
+                  // A rejected request asked again: the same request, pending once more.
+                  CpRoutingContextHelper.setAuditingLogV2(
+                    ctx,
+                    CreditRequestAuditLogHelper.buildAudit(
+                      ctx,
+                      new JsonObject().put(ID, existingComputeRole.id().toString()),
+                      CreditRequestAuditOperation.REQUEST_COMPUTE,
+                      DashboardAuditContext.event(
+                          Event.of(Event.COMPUTE_REQUEST, Event.REOPENED))
+                        .requestId(existingComputeRole.id())
+                        .status(Status.PENDING.getStatus())
+                        .requesterId(userId)
+                        .toJson()));
+                  return true;
+                });
             }
             return Future.succeededFuture(false);
           })
@@ -103,7 +120,14 @@ public class ComputeRoleHandler {
 
                   UserActivityAuditLogBuilder auditLogBuilder =
                     CreditRequestAuditLogHelper.buildAudit(
-                      ctx, requests.toJson(), CreditRequestAuditOperation.REQUEST_COMPUTE);
+                      ctx,
+                      requests.toJson(),
+                      CreditRequestAuditOperation.REQUEST_COMPUTE,
+                      DashboardAuditContext.event(Event.of(Event.COMPUTE_REQUEST, Event.CREATED))
+                        .requestId(requests.id())
+                        .status(Status.PENDING.getStatus())
+                        .requesterId(requests.userId())
+                        .toJson());
 
                   CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
@@ -170,14 +194,22 @@ public class ComputeRoleHandler {
     UUID requestId = RequestHelper.getPathParamAsUUID(ctx, "id");
 
     creditService.updateComputeRoleStatus(requestId, status, approvedBy)
-      .onSuccess(updated -> {
+      .compose(updated -> requesterOf(requestId))
+      .onSuccess(requesterId -> {
 //        AuditLog auditLog = AuditingHelper.createAuditLog(ctx.user(),
 //          RoutingContextHelper.getRequestPath(ctx), "PUT", "Compute Role Status Updated");
 //        RoutingContextHelper.setAuditingLog(ctx, auditLog);
 
         UserActivityAuditLogBuilder auditLogBuilder =
           CreditRequestAuditLogHelper.buildAudit(
-            ctx, new JsonObject().put(ID,requestId.toString()), CreditRequestAuditOperation.UPDATE);
+            ctx,
+            new JsonObject().put(ID, requestId.toString()),
+            CreditRequestAuditOperation.UPDATE,
+            DashboardAuditContext.event(Event.decided(Event.COMPUTE_REQUEST, status.getStatus()))
+              .requestId(requestId)
+              .status(status.getStatus())
+              .requesterId(requesterId)
+              .toJson());
 
         CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
@@ -188,6 +220,18 @@ public class ComputeRoleHandler {
         Future<Void> future = emailComposer.sendUserEmailForComputeRoleApproval(requestId, status);
       })
       .onFailure(ctx::fail);
+  }
+
+  /** Who made the request, for the audit record; null when the lookup fails. */
+  private Future<UUID> requesterOf(UUID requestId) {
+    return creditService
+      .getComputeRequestById(requestId)
+      .map(request -> request == null ? null : request.userId())
+      .otherwise(err -> {
+        LOGGER.warn("Audit requester lookup failed for compute request {}: {}",
+          requestId, err.getMessage());
+        return null;
+      });
   }
 
   public void hasUserComputeAccess(RoutingContext ctx) {
@@ -279,7 +323,13 @@ public class ComputeRoleHandler {
 
         UserActivityAuditLogBuilder auditLogBuilder =
           CreditRequestAuditLogHelper.buildAudit(
-            ctx, new JsonObject().put(ID,requestIdStr) , CreditRequestAuditOperation.DELETE);
+            ctx,
+            new JsonObject().put(ID, requestIdStr),
+            CreditRequestAuditOperation.DELETE,
+            DashboardAuditContext.event(Event.of(Event.COMPUTE_REQUEST, Event.DELETED))
+              .requestId(requestId)
+              .requesterId(userId)
+              .toJson());
 
         CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 

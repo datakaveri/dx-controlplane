@@ -21,6 +21,8 @@ import org.cdpg.dx.aaa.organization.models.ProposedDepartmentNode;
 import org.cdpg.dx.aaa.organization.models.Status;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext.Event;
 import org.cdpg.dx.common.URNGenerator;
 import org.cdpg.dx.common.model.DxUser;
 import org.cdpg.dx.common.util.RequestHelper;
@@ -155,7 +157,14 @@ public class OrganizationCreateRequestHandler {
 
         UserActivityAuditLogBuilder auditLogBuilder =
           OrganizationAuditHelper.buildOrganisationAudit(
-            ctx, requests.toJson(), OrganisationAuditOperation.REQUEST_ORG_CREATE);
+            ctx,
+            requests.toJson(),
+            OrganisationAuditOperation.REQUEST_ORG_CREATE,
+            DashboardAuditContext.event(Event.of(Event.ORG_CREATE_REQUEST, Event.CREATED))
+                .requestId(requests.id())
+                .status(Status.PENDING.getStatus())
+                .requesterId(requests.requestedBy())
+                .toJson());
 
         CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
@@ -178,11 +187,15 @@ public class OrganizationCreateRequestHandler {
 
     organizationService
         .updateOrganizationCreateRequestStatus(requestId, status)
+        .compose(updated -> decisionAuditContext(requestId, status))
         .onSuccess(
-            updated -> {
+            auditContext -> {
               UserActivityAuditLogBuilder auditLogBuilder =
                 OrganizationAuditHelper.buildOrganisationAudit(
-                  ctx, new JsonObject().put(ID,requestId.toString()), OrganisationAuditOperation.UPDATE_ORG_CREATE_REQUEST);
+                  ctx,
+                  new JsonObject().put(ID, requestId.toString()),
+                  OrganisationAuditOperation.UPDATE_ORG_CREATE_REQUEST,
+                  auditContext);
 
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
@@ -194,6 +207,48 @@ public class OrganizationCreateRequestHandler {
                   emailComposer.sendUserEmailForOrgCreateRequestApproval(requestId, status);
             })
         .onFailure(ctx::fail);
+  }
+
+  /**
+   * The dashboard's context for a decision: the requester and, once approved, the organisation it
+   * created. A failed lookup only leaves those keys out; it never fails the call.
+   */
+  private Future<JsonObject> decisionAuditContext(UUID requestId, Status status) {
+    DashboardAuditContext context =
+        DashboardAuditContext.event(
+                Event.decided(Event.ORG_CREATE_REQUEST, status.getStatus()))
+            .requestId(requestId)
+            .status(status.getStatus());
+    return organizationService
+        .getOrganizationCreateRequestById(requestId)
+        .compose(
+            request -> {
+              if (request == null) {
+                return Future.<Void>succeededFuture();
+              }
+              context.requesterId(request.requestedBy());
+              if (status != Status.GRANTED) {
+                return Future.<Void>succeededFuture();
+              }
+              return organizationService
+                  .getOrganizationByName(request.name())
+                  .map(
+                      org -> {
+                        if (org != null) {
+                          context.organizationId(org.id()).organizationName(org.orgName());
+                        }
+                        return (Void) null;
+                      });
+            })
+        .otherwise(
+            err -> {
+              LOGGER.warn(
+                  "Audit context lookup failed for org create request {}: {}",
+                  requestId,
+                  err.getMessage());
+              return null;
+            })
+        .map(v -> context.toJson());
   }
 
   public void deleteOrganizationCreateRequest(RoutingContext ctx) {
@@ -234,7 +289,14 @@ public class OrganizationCreateRequestHandler {
                         }
                         UserActivityAuditLogBuilder auditLogBuilder =
                           OrganizationAuditHelper.buildOrganisationAudit(
-                            ctx, new JsonObject().put(ID,requestId.toString()), OrganisationAuditOperation.DELETE_PENDING_ORG_CREATE_REQUEST);
+                            ctx,
+                            new JsonObject().put(ID, requestId.toString()),
+                            OrganisationAuditOperation.DELETE_PENDING_ORG_CREATE_REQUEST,
+                            DashboardAuditContext.event(
+                                    Event.of(Event.ORG_CREATE_REQUEST, Event.DELETED))
+                                .requestId(requestId)
+                                .requesterId(userId)
+                                .toJson());
 
                         CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
@@ -268,7 +330,13 @@ public class OrganizationCreateRequestHandler {
                   OrganizationAuditHelper.buildOrganisationAudit(
                       ctx,
                       new JsonObject().put(ID, requestId.toString()),
-                      OrganisationAuditOperation.WITHDRAW_PENDING_ORG_CREATE_REQUEST);
+                      OrganisationAuditOperation.WITHDRAW_PENDING_ORG_CREATE_REQUEST,
+                      DashboardAuditContext.event(
+                              Event.of(Event.ORG_CREATE_REQUEST, Event.WITHDRAWN))
+                          .requestId(requestId)
+                          .status(Status.WITHDRAWN.getStatus())
+                          .requesterId(userId)
+                          .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
               ResponseBuilder.sendSuccess(

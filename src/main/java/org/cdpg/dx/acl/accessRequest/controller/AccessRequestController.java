@@ -50,6 +50,8 @@ import org.cdpg.dx.acl.policy.util.UserAccessHandler;
 import org.cdpg.dx.apiserver.ApiController;
 import org.cdpg.dx.auditing.handler.AuditingHandler;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext.Event;
 import org.cdpg.dx.auth.authorization.handler.AuthorizationHandler;
 import org.cdpg.dx.auth.authorization.model.ScopeRule;
 import org.cdpg.dx.auth.model.DxRole;
@@ -225,7 +227,10 @@ public class AccessRequestController implements ApiController {
 
               UserActivityAuditLogBuilder auditLog =
                   AccessRequestAuditLogHelper.buildAudit(
-                      routingContext, accessRequestDto, AccessRequestAuditOperation.WITHDRAW);
+                      routingContext,
+                      accessRequestDto,
+                      AccessRequestAuditOperation.WITHDRAW,
+                      accessRequestContext(accessRequestDto, Event.WITHDRAWN));
               CpRoutingContextHelper.setAuditingLogV2(routingContext, auditLog);
               ResponseBuilder.sendSuccess(
                   routingContext, "Request updated successfully", urnGenerator);
@@ -538,7 +543,10 @@ public class AccessRequestController implements ApiController {
                         accessRequestDto -> {
                           UserActivityAuditLogBuilder auditLog =
                               AccessRequestAuditLogHelper.buildAudit(
-                                  ctx, accessRequestDto, AccessRequestAuditOperation.GRANT);
+                                  ctx,
+                                  accessRequestDto,
+                                  AccessRequestAuditOperation.GRANT,
+                                  accessRequestContext(accessRequestDto, Event.APPROVED));
                           CpRoutingContextHelper.setAuditingLogV2(ctx, auditLog);
                           ResponseBuilder.sendSuccess(
                               ctx, "Request updated successfully", urnGenerator);
@@ -586,7 +594,10 @@ public class AccessRequestController implements ApiController {
                         accessRequestDto -> {
                           UserActivityAuditLogBuilder auditLog =
                               AccessRequestAuditLogHelper.buildAudit(
-                                  ctx, accessRequestDto, AccessRequestAuditOperation.REJECT);
+                                  ctx,
+                                  accessRequestDto,
+                                  AccessRequestAuditOperation.REJECT,
+                                  accessRequestContext(accessRequestDto, Event.REJECTED));
                           CpRoutingContextHelper.setAuditingLogV2(ctx, auditLog);
                           // RoutingContextHelper.setAuditingLog(ctx, auditLog);
                           ResponseBuilder.sendSuccess(
@@ -625,6 +636,17 @@ public class AccessRequestController implements ApiController {
             });
   }
 
+  /** The dashboard's context for an access request record. */
+  private static JsonObject accessRequestContext(AccessRequestDto dto, String event) {
+    return DashboardAuditContext.event(Event.of(Event.ACCESS_REQUEST, event))
+        .requestId(dto.getRequestId())
+        .status(dto.getStatus() == null ? null : dto.getStatus().getStatus())
+        .requesterId(dto.getConsumerId())
+        .organizationId(dto.getItemOrganizationId())
+        .nodeId(dto.getItemHierarchyNodeId())
+        .toJson();
+  }
+
   private void createAccessRequestHandler(RoutingContext ctx) {
     LOGGER.info("Handling createAccessRequest request...");
     JsonObject body = ctx.body().asJsonObject();
@@ -652,7 +674,10 @@ public class AccessRequestController implements ApiController {
             accessRequestDto -> {
               UserActivityAuditLogBuilder auditLog =
                   AccessRequestAuditLogHelper.buildAudit(
-                      ctx, accessRequestDto, AccessRequestAuditOperation.REQUEST);
+                      ctx,
+                      accessRequestDto,
+                      AccessRequestAuditOperation.REQUEST,
+                      accessRequestContext(accessRequestDto, Event.CREATED));
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLog);
               // RoutingContextHelper.setAuditingLog(ctx, auditLog);
               ResponseBuilder.sendSuccess(ctx, "Request inserted successfully!", urnGenerator);

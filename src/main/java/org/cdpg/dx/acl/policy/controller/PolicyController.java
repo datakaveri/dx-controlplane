@@ -51,6 +51,10 @@ import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cdpg.dx.aaa.common.Constants;
+import org.cdpg.dx.acl.accessRequest.dao.model.AccessRequestDto;
+import org.cdpg.dx.acl.accessRequest.dao.model.Status;
+import org.cdpg.dx.acl.accessRequest.model.AccessRequestAuditOperation;
+import org.cdpg.dx.acl.accessRequest.util.AccessRequestAuditLogHelper;
 import org.cdpg.dx.acl.policy.dao.model.PolicyDto;
 import org.cdpg.dx.acl.policy.service.PolicyService;
 import org.cdpg.dx.acl.policy.service.model.CreatePolicyRequest;
@@ -59,6 +63,8 @@ import org.cdpg.dx.acl.rule.dao.AccessRuleDao;
 import org.cdpg.dx.acl.rule.dao.impl.AccessRuleDaoImpl;
 import org.cdpg.dx.apiserver.ApiController;
 import org.cdpg.dx.auditing.handler.AuditingHandler;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext.Event;
 import org.cdpg.dx.auth.authorization.handler.AuthorizationHandler;
 import org.cdpg.dx.auth.authorization.model.ScopeRule;
 import org.cdpg.dx.auth.model.Scopes;
@@ -71,6 +77,7 @@ import org.cdpg.dx.common.model.DxUser;
 import org.cdpg.dx.common.request.PaginatedRequest;
 import org.cdpg.dx.common.request.PaginationRequestBuilder;
 import org.cdpg.dx.common.response.ResponseBuilder;
+import org.cdpg.dx.common.util.CpRoutingContextHelper;
 import org.cdpg.dx.common.util.RoutingContextHelper;
 import org.cdpg.dx.database.postgres.service.PostgresService;
 import org.cdpg.dx.keycloak.service.KeycloakUserService;
@@ -527,6 +534,7 @@ public class PolicyController implements ApiController {
                         handler -> {
                           if (handler.succeeded()) {
                             LOGGER.info("Deactivating policy succeeded");
+                            auditRevokedRequest(ctx, handler.result());
                             ResponseBuilder.sendSuccess(
                                 ctx, "Policy deleted successfully", urnGenerator);
                           } else {
@@ -535,6 +543,26 @@ public class PolicyController implements ApiController {
                             handleFailureResponse(ctx, handler.cause().getMessage());
                           }
                         }));
+  }
+
+  /** Records the revoke of the access request the deleted policy came from, if any. */
+  private static void auditRevokedRequest(RoutingContext ctx, AccessRequestDto revoked) {
+    if (revoked == null || revoked.getRequestId() == null) {
+      return;
+    }
+    CpRoutingContextHelper.setAuditingLogV2(
+        ctx,
+        AccessRequestAuditLogHelper.buildAudit(
+            ctx,
+            revoked,
+            AccessRequestAuditOperation.REVOKE,
+            DashboardAuditContext.event(Event.of(Event.ACCESS_REQUEST, Event.REVOKED))
+                .requestId(revoked.getRequestId())
+                .status(Status.REVOKED.getStatus())
+                .requesterId(revoked.getConsumerId())
+                .organizationId(revoked.getItemOrganizationId())
+                .nodeId(revoked.getItemHierarchyNodeId())
+                .toJson()));
   }
 
   /** The dept_admin caller's whole department subtree, or null when not a dept_admin. */

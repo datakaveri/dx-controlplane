@@ -10,6 +10,8 @@ import org.cdpg.dx.aaa.organization.models.OrganisationAuditOperation;
 import org.cdpg.dx.aaa.organization.models.UpdateOrgDTO;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext.Event;
 import org.cdpg.dx.auth.authorization.model.AuthLevel;
 import org.cdpg.dx.auth.authorization.model.AuthorizationContext;
 import org.cdpg.dx.common.URNGenerator;
@@ -73,7 +75,12 @@ public class OrganizationCommandHandler {
             updatedOrg -> {
               UserActivityAuditLogBuilder auditLogBuilder =
                 OrganizationAuditHelper.buildOrganisationAudit(
-                  ctx, new JsonObject().put(ID, orgId.toString()), OrganisationAuditOperation.DELETE_ORG);
+                  ctx,
+                  new JsonObject().put(ID, orgId.toString()),
+                  OrganisationAuditOperation.DELETE_ORG,
+                  DashboardAuditContext.event(Event.ORGANIZATION_DELETED)
+                      .organizationId(orgId)
+                      .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
               ResponseBuilder.sendSuccess(ctx, "Organisation deleted Successfully!", urnGenerator);
             })

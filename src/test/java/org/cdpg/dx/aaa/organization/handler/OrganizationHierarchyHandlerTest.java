@@ -26,6 +26,7 @@ import java.util.function.Consumer;
 import org.cdpg.dx.aaa.organization.audit.OrganizationAuditHelper;
 import org.cdpg.dx.aaa.organization.models.DepartmentCounts;
 import org.cdpg.dx.aaa.organization.models.DepartmentDeletion;
+import org.cdpg.dx.aaa.organization.models.DepartmentDeletion.AffectedRequest;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
 import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
 import org.cdpg.dx.aaa.organization.models.ProposedDepartmentNode;
@@ -277,10 +278,21 @@ class OrganizationHierarchyHandlerTest {
   void deletesADepartmentOfTheOwnOrganisation() {
     when(ctx.pathParam("organization_id")).thenReturn(ownOrgId.toString());
     UUID child = UUID.randomUUID();
+    AffectedRequest join1 = affected(departmentId, null);
+    AffectedRequest join2 = affected(child, null);
+    AffectedRequest provider = affected(child, null);
+    AffectedRequest deptAdmin = affected(child, "dept_admin");
+    AffectedRequest member = affected(departmentId, "member");
     when(organizationService.deleteDepartment(ownOrgId, departmentId))
         .thenReturn(
             Future.succeededFuture(
-                new DepartmentDeletion(true, 0, List.of(departmentId, child), 2, 1)));
+                new DepartmentDeletion(
+                    true,
+                    0,
+                    List.of(departmentId, child),
+                    List.of(join1, join2),
+                    List.of(provider),
+                    List.of(deptAdmin, member))));
 
     handler.deleteDepartment(ctx);
 
@@ -295,6 +307,36 @@ class OrganizationHierarchyHandlerTest {
     assertThat(json.getInteger("rejectedJoinRequests")).isEqualTo(2);
     assertThat(json.getInteger("rejectedProviderRequests")).isEqualTo(1);
     verify(ctx, org.mockito.Mockito.never()).fail(any(Throwable.class));
+
+    // One record for the department, one per request it closed.
+    ArgumentCaptor<JsonObject> contexts = ArgumentCaptor.forClass(JsonObject.class);
+    auditHelper.verify(
+        () ->
+            OrganizationAuditHelper.buildOrganisationAudit(
+                eq(ctx), any(JsonObject.class), any(), contexts.capture()),
+        org.mockito.Mockito.times(6));
+    assertThat(contexts.getAllValues())
+        .extracting(c -> c.getString("event"))
+        .containsExactly(
+            "department.deleted",
+            "org_join_request.rejected",
+            "org_join_request.rejected",
+            "provider_request.rejected",
+            "dept_admin_request.deleted",
+            "dept_member_request.deleted");
+    JsonObject first = contexts.getAllValues().get(0);
+    assertThat(first.getString("nodeId")).isEqualTo(departmentId.toString());
+    JsonObject rejected = contexts.getAllValues().get(2);
+    assertThat(rejected.getString("requestId")).isEqualTo(join2.id().toString());
+    assertThat(rejected.getString("requesterId")).isEqualTo(join2.userId().toString());
+    assertThat(rejected.getString("organizationId")).isEqualTo(ownOrgId.toString());
+    assertThat(rejected.getString("nodeId")).isEqualTo(child.toString());
+    assertThat(rejected.getString("status")).isEqualTo("rejected");
+    assertThat(contexts.getAllValues().get(4).containsKey("status")).isFalse();
+  }
+
+  private static AffectedRequest affected(UUID nodeId, String role) {
+    return new AffectedRequest(UUID.randomUUID(), UUID.randomUUID(), nodeId, role);
   }
 
   @Test

@@ -15,11 +15,13 @@ import io.vertx.core.json.JsonObject;
 import io.vertx.junit5.VertxExtension;
 import io.vertx.junit5.VertxTestContext;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.cdpg.dx.aaa.common.ResponseModel;
 import org.cdpg.dx.aaa.item.service.ItemService;
 import org.cdpg.dx.aaa.item.util.GetItemRequest;
 import org.cdpg.dx.acl.accessRequest.dao.AccessRequestDao;
+import org.cdpg.dx.acl.accessRequest.dao.model.AccessRequestDto;
 import org.cdpg.dx.acl.policy.dao.PolicyDao;
 import org.cdpg.dx.acl.policy.dao.model.PolicyDto;
 import org.cdpg.dx.acl.policy.dao.model.VerifyPolicyDto;
@@ -399,6 +401,47 @@ class PolicyServiceTest {
     }
 
     @Test
+    @DisplayName("should return the access request it revoked, for the audit record")
+    void deActivatePolicy_returnsRevokedRequest(VertxTestContext ctx) {
+      DxUser provider = createProviderUser(userId, orgId);
+      UUID requestId = UUID.randomUUID();
+
+      QueryResult verifyResult = new QueryResult();
+      verifyResult.setRows(
+          new JsonArray()
+              .add(
+                  new JsonObject()
+                      .put("owner_id", userId.toString())
+                      .put("status", "ACTIVE")
+                      .put("request_id", requestId.toString())));
+      when(policyDao.verifyPolicy(policyId)).thenReturn(Future.succeededFuture(verifyResult));
+      QueryResult deactivateResult = new QueryResult();
+      deactivateResult.setRows(
+          new JsonArray().add(new JsonObject().put("_id", policyId.toString())));
+      when(policyDao.deActivatePolicy(policyId))
+          .thenReturn(Future.succeededFuture(deactivateResult));
+      QueryResult ruleUpdateResult = new QueryResult();
+      ruleUpdateResult.setRows(new JsonArray());
+      when(accessRuleDao.updateStatusByPolicyId(policyId, "INACTIVE"))
+          .thenReturn(Future.succeededFuture(ruleUpdateResult));
+      AccessRequestDto revoked = new AccessRequestDto().setRequestId(requestId.toString());
+      when(accessRequestDao.update(
+              eq(Map.of("request_id", requestId.toString())), eq(Map.of("status", "REVOKED"))))
+          .thenReturn(Future.succeededFuture(revoked));
+
+      policyService
+          .deActivatePolicy(policyId.toString(), provider)
+          .onComplete(
+              ctx.succeeding(
+                  result ->
+                      ctx.verify(
+                          () -> {
+                            assertThat(result).isSameAs(revoked);
+                            ctx.completeNow();
+                          })));
+    }
+
+    @Test
     @DisplayName("should fail when policy does not exist")
     void deActivatePolicy_notFound(VertxTestContext ctx) {
       DxUser provider = createProviderUser(userId, orgId);
@@ -569,7 +612,8 @@ class PolicyServiceTest {
       givenActivePolicyOn(subDeptNode);
 
       QueryResult deactivateResult = new QueryResult();
-      deactivateResult.setRows(new JsonArray().add(new JsonObject().put("_id", policyId.toString())));
+      deactivateResult.setRows(
+          new JsonArray().add(new JsonObject().put("_id", policyId.toString())));
       when(policyDao.deActivatePolicy(policyId))
           .thenReturn(Future.succeededFuture(deactivateResult));
       QueryResult ruleUpdateResult = new QueryResult();
