@@ -9,7 +9,6 @@ import org.apache.logging.log4j.Logger;
 import org.cdpg.dx.apis.catalogue.v1.GetItemRequest;
 import org.cdpg.dx.apis.catalogue.v1.GetItemResponse;
 import org.cdpg.dx.apis.catalogue.v1.ItemServiceGrpc;
-import org.cdpg.dx.database.elastic.model.QueryDecoder;
 import org.cdpg.dx.database.elastic.service.ElasticsearchService;
 
 /**
@@ -17,9 +16,9 @@ import org.cdpg.dx.database.elastic.service.ElasticsearchService;
  * src/main/proto/dx/apis/catalogue/v1/item.proto), which dx-catalogue-go serves too.
  *
  * <p>Unlike {@code CatItemGrpcService}, which answers as an end user with access checks, this
- * returns the stored item to a trusted service. It runs the same item-id query as {@code
- * ItemService#getItem}, so {@code item_json} is the document {@code GET /cat/item} returns as
- * {@code results[0]}.
+ * returns the stored item to a trusted service: {@code item_json} is the document {@code GET
+ * /cat/item} returns as {@code results[0]}. It reads by document id, not by search, so a caller
+ * reacting to an item's audit event sees the change that caused it.
  */
 public class ItemApiService extends ItemServiceGrpc.ItemServiceImplBase {
 
@@ -46,8 +45,7 @@ public class ItemApiService extends ItemServiceGrpc.ItemServiceImplBase {
     vertxContext.runOnContext(
         ignored ->
             elasticsearchService
-                .getSingleDocument(
-                    docIndex, new QueryDecoder().getItemIdQueryModel(itemId).getQueries())
+                .getDocumentById(docIndex, itemId)
                 .onSuccess(
                     es -> {
                       if (es == null || es.getDocId() == null || es.getSource() == null) {
