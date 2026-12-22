@@ -234,7 +234,7 @@ public class OrganizationHierarchyNodeDAOImpl extends AbstractBaseDAO<Organizati
                 AND status = 'pending'
                 AND requested_node_id IN (SELECT id FROM subtree)
                 AND (SELECT member_count FROM members) = 0
-              RETURNING id
+              RETURNING id, user_id, requested_node_id
           ),
           rejected_provider_requests AS (
               UPDATE provider_requests
@@ -243,7 +243,16 @@ public class OrganizationHierarchyNodeDAOImpl extends AbstractBaseDAO<Organizati
                 AND status = 'pending'
                 AND requested_node_id IN (SELECT id FROM subtree)
                 AND (SELECT member_count FROM members) = 0
-              RETURNING id
+              RETURNING id, user_id, requested_node_id
+          ),
+          -- Read before the foreign key deletes them with their department.
+          deleted_membership_requests AS (
+              SELECT id, user_id, requested_node_id, requested_role
+              FROM department_membership_requests
+              WHERE organization_id = $1::uuid
+                AND status = 'pending'
+                AND requested_node_id IN (SELECT id FROM subtree)
+                AND (SELECT member_count FROM members) = 0
           ),
           deleted AS (
               DELETE FROM organization_hierarchy_nodes
@@ -255,8 +264,12 @@ public class OrganizationHierarchyNodeDAOImpl extends AbstractBaseDAO<Organizati
           SELECT (SELECT count(*) FROM target) AS found,
                  (SELECT member_count FROM members) AS member_count,
                  (SELECT coalesce(string_agg(id::text, ','), '') FROM deleted) AS deleted_ids,
-                 (SELECT count(*) FROM rejected_join_requests) AS rejected_join_requests,
-                 (SELECT count(*) FROM rejected_provider_requests) AS rejected_provider_requests
+                 (SELECT coalesce(json_agg(r), '[]')::text FROM rejected_join_requests r)
+                     AS rejected_join_requests,
+                 (SELECT coalesce(json_agg(r), '[]')::text FROM rejected_provider_requests r)
+                     AS rejected_provider_requests,
+                 (SELECT coalesce(json_agg(r), '[]')::text FROM deleted_membership_requests r)
+                     AS deleted_membership_requests
           """;
 
   @Override
@@ -275,9 +288,29 @@ public class OrganizationHierarchyNodeDAOImpl extends AbstractBaseDAO<Organizati
                   deletedIds.isEmpty()
                       ? List.of()
                       : Arrays.stream(deletedIds.split(",")).map(UUID::fromString).toList(),
-                  row.getNumber("rejected_join_requests").intValue(),
-                  row.getNumber("rejected_provider_requests").intValue());
+                  affected(row.getString("rejected_join_requests")),
+                  affected(row.getString("rejected_provider_requests")),
+                  affected(row.getString("deleted_membership_requests")));
             });
+  }
+
+  /** The requests a JSON array of rows (id, user_id, requested_node_id[, requested_role]) names. */
+  static List<DepartmentDeletion.AffectedRequest> affected(String rows) {
+    if (rows == null || rows.isBlank()) {
+      return List.of();
+    }
+    return new JsonArray(rows).stream()
+        .map(JsonObject.class::cast)
+        .map(
+            r ->
+                new DepartmentDeletion.AffectedRequest(
+                    UUID.fromString(r.getString("id")),
+                    UUID.fromString(r.getString("user_id")),
+                    r.getString("requested_node_id") == null
+                        ? null
+                        : UUID.fromString(r.getString("requested_node_id")),
+                    r.getString("requested_role")))
+        .toList();
   }
 
   @Override

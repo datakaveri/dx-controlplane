@@ -32,6 +32,7 @@ public final class DashboardAuditContext {
     public static final String PROVIDER_ROLE_GRANTED = "provider_role.granted";
     public static final String ORG_MEMBER_REMOVED = "org_member.removed";
     public static final String ORGANIZATION_DELETED = "organization.deleted";
+    public static final String DEPARTMENT_DELETED = "department.deleted";
 
     private Event() {}
 

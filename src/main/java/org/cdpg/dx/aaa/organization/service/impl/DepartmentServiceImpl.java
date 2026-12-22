@@ -132,8 +132,8 @@ public class DepartmentServiceImpl implements DepartmentService {
         department.id(),
         department.name(),
         deletion.deletedDepartmentIds().size(),
-        deletion.rejectedJoinRequests(),
-        deletion.rejectedProviderRequests());
+        deletion.rejectedJoinRequests().size(),
+        deletion.rejectedProviderRequests().size());
     return Future.succeededFuture(deletion);
   }
 

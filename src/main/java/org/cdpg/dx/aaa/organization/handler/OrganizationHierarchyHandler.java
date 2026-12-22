@@ -12,13 +12,17 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cdpg.dx.aaa.organization.audit.OrganizationAuditHelper;
 import org.cdpg.dx.aaa.organization.models.DepartmentDeletion;
+import org.cdpg.dx.aaa.organization.models.DepartmentDeletion.AffectedRequest;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
 import org.cdpg.dx.aaa.organization.models.OrganisationAuditOperation;
 import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
 import org.cdpg.dx.aaa.organization.models.ProposedDepartmentNode;
+import org.cdpg.dx.aaa.organization.models.Role;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.aaa.organization.util.DepartmentTree;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext.Event;
 import org.cdpg.dx.common.URNGenerator;
 import org.cdpg.dx.common.exception.DxBadRequestException;
 import org.cdpg.dx.common.exception.DxForbiddenException;
@@ -230,8 +234,13 @@ public class OrganizationHierarchyHandler {
                       new JsonObject()
                           .put("id", organizationId.toString())
                           .put("departmentId", departmentId.toString()),
-                      OrganisationAuditOperation.DELETE_DEPARTMENT);
+                      OrganisationAuditOperation.DELETE_DEPARTMENT,
+                      DashboardAuditContext.event(Event.DEPARTMENT_DELETED)
+                          .organizationId(organizationId)
+                          .nodeId(departmentId)
+                          .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
+              auditClosedRequests(ctx, organizationId, deletion);
 
               ResponseBuilder.sendSuccess(
                   ctx, "Department deleted successfully", deletionJson(deletion), urnGenerator);
@@ -239,13 +248,81 @@ public class OrganizationHierarchyHandler {
         .onFailure(ctx::fail);
   }
 
+  /** One record per request the deletion closed, as if each were rejected or deleted itself. */
+  private static void auditClosedRequests(
+      RoutingContext ctx, UUID organizationId, DepartmentDeletion deletion) {
+    deletion
+        .rejectedJoinRequests()
+        .forEach(
+            r ->
+                CpRoutingContextHelper.setAuditingLogV2(
+                    ctx,
+                    closedRequestAudit(
+                        ctx,
+                        organizationId,
+                        r,
+                        OrganisationAuditOperation.UPDATE_ORG_JOIN_REQUEST,
+                        Event.of(Event.ORG_JOIN_REQUEST, Event.REJECTED),
+                        Event.REJECTED)));
+    deletion
+        .rejectedProviderRequests()
+        .forEach(
+            r ->
+                CpRoutingContextHelper.setAuditingLogV2(
+                    ctx,
+                    closedRequestAudit(
+                        ctx,
+                        organizationId,
+                        r,
+                        OrganisationAuditOperation.UPDATE_PROVIDER_REQUEST,
+                        Event.of(Event.PROVIDER_REQUEST, Event.REJECTED),
+                        Event.REJECTED)));
+    deletion
+        .deletedMembershipRequests()
+        .forEach(
+            r ->
+                CpRoutingContextHelper.setAuditingLogV2(
+                    ctx,
+                    closedRequestAudit(
+                        ctx,
+                        organizationId,
+                        r,
+                        OrganisationAuditOperation.DELETE_DEPARTMENT,
+                        Event.of(
+                            Role.DEPT_ADMIN.getRoleName().equals(r.role())
+                                ? Event.DEPT_ADMIN_REQUEST
+                                : Event.DEPT_MEMBER_REQUEST,
+                            Event.DELETED),
+                        null)));
+  }
+
+  private static UserActivityAuditLogBuilder closedRequestAudit(
+      RoutingContext ctx,
+      UUID organizationId,
+      AffectedRequest request,
+      OrganisationAuditOperation operation,
+      String event,
+      String status) {
+    return OrganizationAuditHelper.buildOrganisationAudit(
+        ctx,
+        new JsonObject().put("id", request.id().toString()),
+        operation,
+        DashboardAuditContext.event(event)
+            .requestId(request.id())
+            .status(status)
+            .requesterId(request.userId())
+            .organizationId(organizationId)
+            .nodeId(request.nodeId())
+            .toJson());
+  }
+
   static JsonObject deletionJson(DepartmentDeletion deletion) {
     return new JsonObject()
         .put(
             "deletedDepartmentIds",
             new JsonArray(deletion.deletedDepartmentIds().stream().map(UUID::toString).toList()))
-        .put("rejectedJoinRequests", deletion.rejectedJoinRequests())
-        .put("rejectedProviderRequests", deletion.rejectedProviderRequests());
+        .put("rejectedJoinRequests", deletion.rejectedJoinRequests().size())
+        .put("rejectedProviderRequests", deletion.rejectedProviderRequests().size());
   }
 
   public void getHierarchyNode(RoutingContext ctx) {

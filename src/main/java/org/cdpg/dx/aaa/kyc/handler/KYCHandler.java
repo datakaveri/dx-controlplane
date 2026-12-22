@@ -7,6 +7,7 @@ import io.vertx.ext.web.RoutingContext;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cdpg.dx.aaa.audit.util.AuditingHelper;
+import org.cdpg.dx.aaa.credit.models.ComputeRole;
 import org.cdpg.dx.aaa.credit.models.CreditRequestAuditOperation;
 import org.cdpg.dx.aaa.credit.models.Status;
 import org.cdpg.dx.aaa.credit.service.CreditService;
@@ -16,6 +17,8 @@ import org.cdpg.dx.aaa.kyc.util.KYCAuditLogHelper;
 import org.cdpg.dx.aaa.kyc.util.KYCAuditOperation;
 import org.cdpg.dx.auditing.model.AuditLog;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext.Event;
 import org.cdpg.dx.auth.model.DxRole;
 import org.cdpg.dx.common.URNGenerator;
 import org.cdpg.dx.common.exception.DxBadRequestException;
@@ -112,9 +115,10 @@ public class KYCHandler {
           .compose(computeRoleRequest -> {
             if (computeRoleRequest != null) {
               return creditService.updateComputeRoleStatus(
-                computeRoleRequest.id(), Status.REJECTED, computeRoleRequest.approvedBy());
+                computeRoleRequest.id(), Status.REJECTED, computeRoleRequest.approvedBy())
+                .map(updated -> rejectedNow(computeRoleRequest));
             } else {
-              return Future.succeededFuture();
+              return Future.<ComputeRole>succeededFuture();
             }
           })
           .recover(err -> {
@@ -124,18 +128,29 @@ public class KYCHandler {
             return Future.succeededFuture();
           })
       )
-      .onSuccess(res -> {
+      .onSuccess(rejected -> {
 //        AuditLog auditLog = AuditingHelper.createAuditLog(ctx.user(),
 //          RoutingContextHelper.getRequestPath(ctx), "POST", "KYC revoked");
 //        RoutingContextHelper.setAuditingLog(ctx, auditLog);
         UserActivityAuditLogBuilder auditLogBuilder =
           KYCAuditLogHelper.buildAudit(
-            ctx, KYCAuditOperation.REVOKE);
+            ctx,
+            KYCAuditOperation.REVOKE,
+            rejected == null
+              ? null
+              : DashboardAuditContext.event(Event.of(Event.COMPUTE_REQUEST, Event.REJECTED))
+                .requestId(rejected.id())
+                .status(Status.REJECTED.getStatus())
+                .requesterId(rejected.userId())
+                .toJson());
         CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
         ResponseBuilder.sendSuccess(ctx, "KYC revoked successfully",urnGenerator);
       })
       .onFailure(ctx::fail);
   }
 
-
+  /** The compute request the revoke rejected; null when it was rejected already. */
+  private static ComputeRole rejectedNow(ComputeRole request) {
+    return Status.REJECTED.getStatus().equalsIgnoreCase(request.status()) ? null : request;
+  }
 }

@@ -68,7 +68,15 @@ class DepartmentServiceImplTest {
 
   @Test
   void deletesAnUnusedDepartmentWithItsSubDepartments() {
-    DepartmentDeletion deletion = new DepartmentDeletion(true, 0, List.of(engineering, platform), 1, 0);
+    DepartmentDeletion deletion = new DepartmentDeletion(
+            true,
+            0,
+            List.of(engineering, platform),
+            List.of(
+                new DepartmentDeletion.AffectedRequest(
+                    UUID.randomUUID(), UUID.randomUUID(), platform, null)),
+            List.of(),
+            List.of());
     when(nodeDAO.deleteSubtreeIfUnused(org, engineering)).thenReturn(Future.succeededFuture(deletion));
 
     Future<DepartmentDeletion> result = service.deleteDepartment(org, engineering);
@@ -106,7 +114,7 @@ class DepartmentServiceImplTest {
   @Test
   void aMemberAddedAfterTheCheckStillStopsTheDelete() {
     when(nodeDAO.deleteSubtreeIfUnused(org, engineering))
-        .thenReturn(Future.succeededFuture(new DepartmentDeletion(true, 1, List.of(), 0, 0)));
+        .thenReturn(Future.succeededFuture(new DepartmentDeletion(true, 1, List.of(), List.of(), List.of(), List.of())));
 
     Throwable failure = failureOf(service.deleteDepartment(org, engineering));
 

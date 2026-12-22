@@ -13,13 +13,19 @@ import java.util.UUID;
  *     nothing was deleted
  * @param rejectedJoinRequests pending organisation join requests for any of them, rejected
  * @param rejectedProviderRequests pending provider-role requests for any of them, rejected
+ * @param deletedMembershipRequests pending department membership requests for any of them,
+ *     deleted with the department
  */
 public record DepartmentDeletion(
     boolean found,
     int memberCount,
     List<UUID> deletedDepartmentIds,
-    int rejectedJoinRequests,
-    int rejectedProviderRequests) {
+    List<AffectedRequest> rejectedJoinRequests,
+    List<AffectedRequest> rejectedProviderRequests,
+    List<AffectedRequest> deletedMembershipRequests) {
+
+  /** A pending request the deletion closed; role is set for membership requests only. */
+  public record AffectedRequest(UUID id, UUID userId, UUID nodeId, String role) {}
 
   public boolean deleted() {
     return !deletedDepartmentIds.isEmpty();
