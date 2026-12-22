@@ -21,6 +21,8 @@ import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.aaa.organization.util.DepartmentTree;
 import org.cdpg.dx.aaa.user.service.UserService;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext.Event;
 import org.cdpg.dx.common.URNGenerator;
 import org.cdpg.dx.common.model.DxUser;
 import org.cdpg.dx.common.util.RoutingContextHelper;
@@ -133,7 +135,16 @@ public class OrganizationJoinRequestHandler {
 
         UserActivityAuditLogBuilder auditLogBuilder =
           OrganizationAuditHelper.buildOrganisationAudit(
-            ctx, createdRequest.toJson(), OrganisationAuditOperation.REQUEST_ORG_JOIN);
+            ctx,
+            createdRequest.toJson(),
+            OrganisationAuditOperation.REQUEST_ORG_JOIN,
+            DashboardAuditContext.event(Event.of(Event.ORG_JOIN_REQUEST, Event.CREATED))
+                .requestId(createdRequest.id())
+                .status(Status.PENDING.getStatus())
+                .requesterId(createdRequest.userId())
+                .organizationId(createdRequest.organizationId())
+                .nodeId(createdRequest.requestedNodeId())
+                .toJson());
         CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
         ResponseBuilder.sendSuccess(ctx, "Created Join request", urnGenerator);
 
@@ -386,7 +397,16 @@ public class OrganizationJoinRequestHandler {
                         }
                         UserActivityAuditLogBuilder auditLogBuilder =
                           OrganizationAuditHelper.buildOrganisationAudit(
-                            ctx, new JsonObject().put(ID,requestId.toString()), OrganisationAuditOperation.DELETE_PENDING_ORG_JOIN_REQUEST);
+                            ctx,
+                            new JsonObject().put(ID, requestId.toString()),
+                            OrganisationAuditOperation.DELETE_PENDING_ORG_JOIN_REQUEST,
+                            DashboardAuditContext.event(
+                                    Event.of(Event.ORG_JOIN_REQUEST, Event.DELETED))
+                                .requestId(requestId)
+                                .requesterId(userId)
+                                .organizationId(request.organizationId())
+                                .nodeId(request.requestedNodeId())
+                                .toJson());
                         CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
                         ResponseBuilder.sendSuccess(
@@ -424,12 +444,13 @@ public class OrganizationJoinRequestHandler {
             || !joinRequest.organizationId().toString().equals(dxUser.organisationId())) {
             return Future.failedFuture(new DxNotFoundException("Request Not Found"));
           }
-          return organizationService.updateOrganizationJoinRequestStatus(
-            requestId, status, dxUser.sub());
+          return organizationService
+            .updateOrganizationJoinRequestStatus(requestId, status, dxUser.sub())
+            .map(approved -> approved ? joinRequest : null);
         })
       .onSuccess(
-        approved -> {
-          if (!approved) {
+        joinRequest -> {
+          if (joinRequest == null) {
             ctx.fail(
               new DxNotFoundException("Request Not Found"));
             return;
@@ -437,7 +458,17 @@ public class OrganizationJoinRequestHandler {
 
           UserActivityAuditLogBuilder auditLogBuilder =
             OrganizationAuditHelper.buildOrganisationAudit(
-              ctx, new JsonObject().put(ID,requestId.toString()), OrganisationAuditOperation.UPDATE_ORG_JOIN_REQUEST);
+              ctx,
+              new JsonObject().put(ID, requestId.toString()),
+              OrganisationAuditOperation.UPDATE_ORG_JOIN_REQUEST,
+              DashboardAuditContext.event(
+                      Event.decided(Event.ORG_JOIN_REQUEST, status.getStatus()))
+                  .requestId(requestId)
+                  .status(status.getStatus())
+                  .requesterId(joinRequest.userId())
+                  .organizationId(joinRequest.organizationId())
+                  .nodeId(joinRequest.requestedNodeId())
+                  .toJson());
           CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
           emailComposer
@@ -468,7 +499,16 @@ public class OrganizationJoinRequestHandler {
 
         UserActivityAuditLogBuilder auditLogBuilder =
           OrganizationAuditHelper.buildOrganisationAudit(
-            ctx, new JsonObject().put(ID,orgJoinReqId.toString()), OrganisationAuditOperation.WITHDRAW_PENDING_ORG_JOIN_REQUEST);
+            ctx,
+            new JsonObject().put(ID, orgJoinReqId.toString()),
+            OrganisationAuditOperation.WITHDRAW_PENDING_ORG_JOIN_REQUEST,
+            DashboardAuditContext.event(Event.of(Event.ORG_JOIN_REQUEST, Event.WITHDRAWN))
+                .requestId(orgJoinReqId)
+                .status(Status.WITHDRAWN.getStatus())
+                .requesterId(userId)
+                .organizationId(res == null ? null : res.organizationId())
+                .nodeId(res == null ? null : res.requestedNodeId())
+                .toJson());
         CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
         ResponseBuilder.sendSuccess(ctx, "Organisation join request withdrawn successfully", urnGenerator);

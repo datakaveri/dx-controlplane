@@ -29,6 +29,8 @@ import org.cdpg.dx.aaa.organization.util.DepartmentPaths;
 import org.cdpg.dx.aaa.organization.util.DepartmentTree;
 import org.cdpg.dx.aaa.user.service.UserService;
 import org.cdpg.dx.auditing.v2.model.UserActivityAuditLogBuilder;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext;
+import org.cdpg.dx.auditing.v2.util.DashboardAuditContext.Event;
 import org.cdpg.dx.common.URNGenerator;
 import org.cdpg.dx.common.exception.DxBadRequestException;
 import org.cdpg.dx.common.exception.DxForbiddenException;
@@ -158,7 +160,17 @@ public class DeptAdminHandler {
             request -> {
               UserActivityAuditLogBuilder auditLogBuilder =
                   OrganizationAuditHelper.buildOrganisationAudit(
-                      ctx, request.toJson(), OrganisationAuditOperation.REQUEST_DEPT_MEMBERSHIP);
+                      ctx,
+                      request.toJson(),
+                      OrganisationAuditOperation.REQUEST_DEPT_MEMBERSHIP,
+                      DashboardAuditContext.event(
+                              Event.of(membershipResource(request.requestedRole()), Event.CREATED))
+                          .requestId(request.id())
+                          .status(Status.PENDING.getStatus())
+                          .requesterId(request.userId())
+                          .organizationId(request.organizationId())
+                          .nodeId(request.requestedNodeId())
+                          .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
               withUserAndRequestDepartment(
@@ -340,7 +352,18 @@ public class DeptAdminHandler {
                   OrganizationAuditHelper.buildOrganisationAudit(
                       ctx,
                       new JsonObject().put("id", requestId.toString()),
-                      OrganisationAuditOperation.UPDATE_DEPT_MEMBERSHIP_REQUEST);
+                      OrganisationAuditOperation.UPDATE_DEPT_MEMBERSHIP_REQUEST,
+                      DashboardAuditContext.event(
+                              Event.decided(
+                                  membershipResource(
+                                      updated == null ? null : updated.requestedRole()),
+                                  status.getStatus()))
+                          .requestId(requestId)
+                          .status(status.getStatus())
+                          .requesterId(updated == null ? null : updated.userId())
+                          .organizationId(organizationId)
+                          .nodeId(updated == null ? null : updated.requestedNodeId())
+                          .toJson());
               CpRoutingContextHelper.setAuditingLogV2(ctx, auditLogBuilder);
 
               String message =
@@ -350,6 +373,11 @@ public class DeptAdminHandler {
               ResponseBuilder.sendSuccess(ctx, message, urnGenerator);
             })
         .onFailure(ctx::fail);
+  }
+
+  /** A request to administer a department, or to join it as a member. */
+  private static String membershipResource(Role role) {
+    return role == Role.DEPT_ADMIN ? Event.DEPT_ADMIN_REQUEST : Event.DEPT_MEMBER_REQUEST;
   }
 
   private Future<DepartmentPaths> departmentPaths(UUID organizationId) {

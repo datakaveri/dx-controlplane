@@ -1,5 +1,6 @@
 package org.cdpg.dx.acl.policy.service;
 
+import org.cdpg.dx.acl.accessRequest.dao.model.AccessRequestDto;
 import io.vertx.core.Future;
 import java.util.List;
 import java.util.Set;
@@ -26,15 +27,17 @@ public interface PolicyService {
 
   Future<List<PolicyDto>> getPolicy(DxUser caller);
 
-  default Future<Void> deActivatePolicy(String policyId, DxUser user) {
+  default Future<AccessRequestDto> deActivatePolicy(String policyId, DxUser user) {
     return deActivatePolicy(policyId, user, null);
   }
 
   /**
    * @param deptScopedNodeIds the dept_admin caller's department subtree, or null when the caller
    *     is not a dept_admin
+   * @return the access request the policy was granted from, now revoked; null when none
    */
-  Future<Void> deActivatePolicy(String policyId, DxUser user, List<String> deptScopedNodeIds);
+  Future<AccessRequestDto> deActivatePolicy(
+      String policyId, DxUser user, List<String> deptScopedNodeIds);
 
   Future<List<VerifyPolicyDto>> initiateVerifyPolicy(
       UUID ownerId, String userEmail, UUID itemId, ItemType itemType, DxUser user);

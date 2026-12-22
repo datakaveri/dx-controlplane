@@ -4,7 +4,8 @@ public enum AccessRequestAuditOperation {
   GRANT("Download Access Granted"),
   WITHDRAW("Download Access Withdrawn"),
   REJECT("Download Access Rejected"),
-  REQUEST("Download Access Requested");
+  REQUEST("Download Access Requested"),
+  REVOKE("Download Access Revoked");
 
   private final String value;
 

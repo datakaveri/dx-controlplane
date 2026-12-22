@@ -27,6 +27,15 @@ public final class OrganizationAuditHelper {
   /** Organisation related auditing(My Activity) */
   public static UserActivityAuditLogBuilder buildOrganisationAudit(
       RoutingContext ctx, JsonObject body, OrganisationAuditOperation operation) {
+    return buildOrganisationAudit(ctx, body, operation, null);
+  }
+
+  /** As above, with the record's context (see DashboardAuditContext); null keeps it empty. */
+  public static UserActivityAuditLogBuilder buildOrganisationAudit(
+      RoutingContext ctx,
+      JsonObject body,
+      OrganisationAuditOperation operation,
+      JsonObject context) {
 
     UserActivityAuditLogBuilder.Builder builder =
         AuditLogHelper.createBaseAudit(ctx)
@@ -37,7 +46,9 @@ public final class OrganizationAuditHelper {
                     ? safeUuid(body.getString(ID))
                     : null)
             .withAction(operation.value());
-
+    if (context != null) {
+      builder.withContext(context);
+    }
     return builder.build();
   }
 
