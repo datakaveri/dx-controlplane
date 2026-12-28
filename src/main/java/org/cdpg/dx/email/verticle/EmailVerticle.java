@@ -26,6 +26,11 @@ import org.cdpg.dx.keycloak.service.KeycloakUserServiceImpl;
 public class EmailVerticle extends AbstractVerticle {
   private static final Logger LOGGER = LogManager.getLogger(EmailVerticle.class);
   private static final String DEFAULT_AUTH_METHODS = "LOGIN PLAIN";
+  private static final int DEFAULT_CONNECT_TIMEOUT_MS = 5000;
+
+  /** Kept below the 30s event-bus reply timeout, so a stalled send fails before the caller does. */
+  private static final int DEFAULT_IDLE_TIMEOUT_SECONDS = 15;
+
   private MessageConsumer<JsonObject> consumer;
   private ServiceBinder binder;
   private DataBrokerService dataBrokerService;
@@ -55,6 +60,11 @@ public class EmailVerticle extends AbstractVerticle {
     config.setHostname(verticleConfig.getString("emailHostName"));
     config.setLogin(LoginOption.REQUIRED);
     config.setKeepAliveTimeout(5);
+    config.setConnectTimeout(
+        verticleConfig.getInteger("emailConnectTimeoutMs", DEFAULT_CONNECT_TIMEOUT_MS));
+    // Seconds without traffic
+    config.setIdleTimeout(
+        verticleConfig.getInteger("emailIdleTimeoutSeconds", DEFAULT_IDLE_TIMEOUT_SECONDS));
     config.setAllowRcptErrors(true);
     config.setPort(verticleConfig.getInteger("emailPort"));
     config.setStarttls(StartTLSOptions.REQUIRED);
