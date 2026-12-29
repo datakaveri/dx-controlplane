@@ -26,6 +26,7 @@ import io.vertx.serviceproxy.ServiceException;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import org.cdpg.dx.acl.accessRequest.util.EmailType;
 import org.cdpg.dx.common.exception.DxNotFoundException;
 import org.cdpg.dx.common.exception.KeycloakServiceException;
@@ -165,6 +166,27 @@ class EmailSmtpAuthTest {
         .put("templateStructure", "x")
         .put("isCreated", true)
         .put("emailType", EmailType.CONSUMER_ACK.name());
+  }
+
+  @Test
+  void buildMailConfigUsesDefaultTimeouts() {
+    MailConfig config = EmailVerticle.buildMailConfig(verticleConfig(25));
+
+    assertEquals(5000, config.getConnectTimeout());
+    assertEquals(15, config.getIdleTimeout());
+    assertEquals(TimeUnit.SECONDS, config.getIdleTimeoutUnit());
+  }
+
+  @Test
+  void timeoutsAreConfigurable() {
+    MailConfig config =
+        EmailVerticle.buildMailConfig(
+            verticleConfig(25)
+                .put("emailConnectTimeoutMs", 2000)
+                .put("emailIdleTimeoutSeconds", 20));
+
+    assertEquals(2000, config.getConnectTimeout());
+    assertEquals(20, config.getIdleTimeout());
   }
 
   @Test
