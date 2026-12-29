@@ -32,6 +32,12 @@ public final class EmailTemplateBuilder {
 
   private static final Logger LOGGER = LogManager.getLogger(EmailTemplateBuilder.class);
 
+  /** Total number of send attempts, including the first one. */
+  private static final int MAX_ATTEMPTS = 3;
+
+  /** SMTP replies in the 5xx range are permanent; retrying them cannot succeed. */
+  private static final String PERMANENT_SMTP_FAILURE_MARKER = "got error response: 5";
+
   private final EmailService emailService;
   private final String senderEmail;
 
@@ -91,11 +97,39 @@ public final class EmailTemplateBuilder {
     message.setSubject(subject);
     message.setHtml(htmlBody);
 
-    return emailService
-        .sendEmail(message)
+    return sendWithRetry(message, 1)
         .onSuccess(v -> LOGGER.info("Email '{}' sent to {}", subject, recipient))
         .onFailure(err -> LOGGER.error("Failed to send email '{}' to {}: {}",
             subject, recipient, err.getMessage()));
+  }
+
+  /**
+   * Sends the message, retrying transient failures (such as a 451 from the mail server or an
+   * event-bus reply timeout) up to {@link #MAX_ATTEMPTS} attempts in total. Permanent SMTP
+   * failures (5xx) are returned immediately.
+   */
+  private Future<Void> sendWithRetry(MailMessage message, int attempt) {
+    return emailService
+        .sendEmail(message)
+        .recover(
+            err -> {
+              if (attempt >= MAX_ATTEMPTS || isPermanentFailure(err)) {
+                return Future.failedFuture(err);
+              }
+              LOGGER.warn(
+                  "Email '{}' to {} failed on attempt {}/{}, retrying: {}",
+                  subject,
+                  recipient,
+                  attempt,
+                  MAX_ATTEMPTS,
+                  err.getMessage());
+              return sendWithRetry(message, attempt + 1);
+            });
+  }
+
+  private static boolean isPermanentFailure(Throwable err) {
+    String errorMessage = err.getMessage();
+    return errorMessage != null && errorMessage.contains(PERMANENT_SMTP_FAILURE_MARKER);
   }
 
   // ── internal helpers ──
