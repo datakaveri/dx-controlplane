@@ -51,9 +51,17 @@ pipeline {
               echo 'Pulled - ' + env.GIT_BRANCH
 
               DX_COMMON_COMMIT = sh(
-                script: "git ls-remote https://github.com/datakaveri/dx-common.git refs/heads/dev | cut -f1",
+                script: "git ls-remote https://github.com/datakaveri/dx-common.git refs/heads/${env.BRANCH_NAME} | cut -f1",
                 returnStdout: true
               ).trim()
+
+              if (!DX_COMMON_COMMIT) {
+                echo "No dx-common branch matching '${env.BRANCH_NAME}', falling back to dev"
+                DX_COMMON_COMMIT = sh(
+                  script: "git ls-remote https://github.com/datakaveri/dx-common.git refs/heads/dev | cut -f1",
+                  returnStdout: true
+                ).trim()
+              }
 
               echo "DX_COMMON_COMMIT=${DX_COMMON_COMMIT}"
 
