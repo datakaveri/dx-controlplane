@@ -139,8 +139,7 @@ tags:
       its Org Admin.
 
       The request may optionally include the organisation's department tree (`departments`). If
-      it does, approving the request also creates the hierarchy -- no separate
-      **Organisation – Hierarchy Definition** step is needed.
+      it does, approving the request also creates the hierarchy.
 
       **Roles:** User (submit, view, withdraw), COS Admin (list, approve/reject)
   - name: Organisation – Management
@@ -150,19 +149,14 @@ tags:
 
       **Roles:** any authenticated user (list, view), COS Admin (update), Org Admin / COS Admin
       (delete)
-  - name: Organisation – Hierarchy Definition
-    description: |
-      **Step 2 (optional).** Turns a flat organisation into a hierarchical one. The Org Admin
-      submits the full department tree in one request; a COS Admin approves it, and the tree is
-      created atomically. The hierarchy can be defined only once.
-
-      Skip this step if the tree was already included in the organisation creation request.
-
-      **Roles:** Org Admin (submit, view), COS Admin (approve/reject)
   - name: Organisation – Departments
     description: |
-      Read-only navigation of an organisation's department tree: all departments, a single
-      department, its children or descendants, and the caller's own department (Dept Admin).
+      **Step 2 (optional).** The Org Admin defines the organisation's department tree, and adds
+      departments to it later, directly and without COS Admin approval. Skip this step if the tree
+      was already included in the organisation creation request.
+
+      Also navigates the tree: all departments, a single department, its children or descendants,
+      and the caller's own department (Dept Admin).
   - name: Organisation – Join Requests
     description: |
       **Step 3.** Users ask to join an organisation (optionally a specific department). In a
@@ -179,11 +173,18 @@ tags:
   - name: Organisation – Department Admins
     description: |
       **Step 4 (hierarchical organisations).** Delegate administration of a department. The
-      Org Admin can assign a member as Dept Admin directly, or a member can request to become
-      admin of their own department, which an ancestor department's admin or the Org Admin
-      approves.
+      Org Admin, or a Dept Admin of a department above it, assigns a member as Dept Admin
+      directly. To ask for the role instead, see **Organisation – Department Membership**.
 
-      **Roles:** Org Admin, Dept Admin, Org Member
+      **Roles:** Org Admin, Dept Admin
+  - name: Organisation – Department Membership
+    description: |
+      Existing members ask to join another department, as a member or as its Dept Admin, and
+      the Org Admin or a relevant Dept Admin approves or rejects the request. Also removes a
+      member from a department.
+
+      **Roles:** Org Member (submit, view own), Org Admin / Dept Admin (list, approve/reject,
+      remove)
   - name: Organisation – Provider Roles
     description: |
       **Step 5.** Organisation members request the `PROVIDER` role so they can publish assets;
@@ -4609,7 +4610,7 @@ paths:
     patch:
       summary: Append constraints to an existing delegation
       description: |
-        Appends one or more role constraints to an existing delegation grant. Only the delegator can append constraints. The specified roles must already be part of the delegation. The supplied constraints are added without modifying the existing constraints.
+        Appends one or more role constraints to an existing delegation grant. Only the delegator can append constraints. The specified roles must already be part of the delegation. The supplied constraints are added without modifying the existing active constraints. If a supplied constraint already exists but has expired, it is renewed with the new expiry; if it is still active, the request fails with a conflict.
       operationId: patch-auth-v2-delegation-id-constraints
       tags:
         - Delegation APIs
@@ -8727,8 +8728,8 @@ paths:
         - `departments` (optional) proposes the organisation's department hierarchy along with
           the request. It is validated on submission (non-empty, no blank names, no duplicate
           names under the same parent) and applied when the COS Admin grants the request. Omit it
-          to create a flat organisation; the hierarchy can still be defined later via a hierarchy
-          definition request.
+          to create a flat organisation; the Org Admin can still add departments later, without
+          approval.
 
         **Log Type:** `USER_ACTION`
       security:
@@ -9306,6 +9307,10 @@ paths:
         Returns all organisation join requests submitted by the currently authenticated user.
         This is a non-paginated list.
 
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -9353,16 +9358,40 @@ paths:
                     department:
                       id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                       name: Data Services
-                      hierarchy:
-                        - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                          name: Google
-                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                          name: Engineering
-                        - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                          name: Platform
-                        - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                          name: Data Services
                       path: google.engineering.platform.data_services
+                      hierarchy:
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
         '401':
           description: Unauthorized
           content:
@@ -9454,6 +9483,10 @@ paths:
         The caller's organisation ID (from token) must match the `{id}` path parameter.
         Results are enriched with user role information.
 
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -9520,16 +9553,40 @@ paths:
                     department:
                       id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                       name: Data Services
-                      hierarchy:
-                        - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                          name: Google
-                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                          name: Engineering
-                        - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                          name: Platform
-                        - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                          name: Data Services
                       path: google.engineering.platform.data_services
+                      hierarchy:
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
                     roles:
                       - consumer
                     account_enabled: true
@@ -9547,12 +9604,24 @@ paths:
                     department:
                       id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
                       name: Payments
-                      hierarchy:
-                        - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                          name: Finance
-                        - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
-                          name: Payments
                       path: finance.payments
+                      hierarchy:
+                        id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
+                        name: Finance
+                        path: finance
+                        level: 1
+                        createdAt: '2026-11-22T14:05:47.902117'
+                        adminCount: 1
+                        userCount: 3
+                        subDepartments:
+                          - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
+                            name: Payments
+                            path: finance.payments
+                            level: 2
+                            createdAt: '2026-11-22T14:05:47.902117'
+                            adminCount: 0
+                            userCount: 2
+                            subDepartments: []
                     roles:
                       - consumer
                     account_enabled: true
@@ -9748,6 +9817,10 @@ paths:
         department are left out: only someone above that department can approve them.
         Such requests for sub-departments are included.
 
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -9813,14 +9886,40 @@ paths:
                     department:
                       id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
                       name: Platform
-                      hierarchy:
-                        - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                          name: Google
-                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                          name: Engineering
-                        - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                          name: Platform
                       path: google.engineering.platform
+                      hierarchy:
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
                     roles:
                       - consumer
                     account_enabled: true
@@ -9840,16 +9939,40 @@ paths:
                     department:
                       id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                       name: Data Services
-                      hierarchy:
-                        - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                          name: Google
-                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                          name: Engineering
-                        - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                          name: Platform
-                        - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                          name: Data Services
                       path: google.engineering.platform.data_services
+                      hierarchy:
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
                     roles:
                       - consumer
                     account_enabled: true
@@ -10078,6 +10201,11 @@ paths:
         Returns a filtered view — sensitive fields (certificate, PAN card paths) are excluded.
         Accessible by any authenticated user.
 
+        `departments` is open to every signed-in user so that they can pick one to join; it
+        carries no member counts.
+
+        **Breaking change:** `departments` used to be a flat list with `parentId`.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -10141,18 +10269,11 @@ paths:
                         departments:
                           type: array
                           description: |
-                            The organisation's departments as a flat list ordered by `path` (the ltree path,
-                            e.g. `engineering.data_platform`). Empty for an organisation without a hierarchy.
+                            The organisation's top-level departments, sub-departments nested under
+                            `subDepartments`, ordered by `path` at every level. Empty for an organisation
+                            without departments.
                           items:
-                            type: object
-                            properties:
-                              id:
-                                type: string
-                                format: uuid
-                              name:
-                                type: string
-                              path:
-                                type: string
+                            $ref: '#/components/schemas/DepartmentOutlineNode'
                   paginationInfo:
                     $ref: '#/components/schemas/PaginationInfo'
               example:
@@ -10168,34 +10289,36 @@ paths:
                     createdAt: '2025-06-04T10:54:53.301846'
                     updatedAt: '2025-06-04T10:54:53.301846'
                     departments:
-                      - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                        name: Google
-                        path: google
-                        level: 1
-                      - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                        name: Engineering
-                        path: google.engineering
-                        level: 2
-                        parentId: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                      - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                        name: Platform
-                        path: google.engineering.platform
-                        level: 3
-                        parentId: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                      - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                        name: Data Services
-                        path: google.engineering.platform.data_services
-                        level: 4
-                        parentId: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
                       - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
                         name: Finance
                         path: finance
                         level: 1
-                      - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
-                        name: Payments
-                        path: finance.payments
-                        level: 2
-                        parentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
+                        subDepartments:
+                          - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
+                            name: Payments
+                            path: finance.payments
+                            level: 2
+                            subDepartments: []
+                      - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    subDepartments: []
                   - id: 8d7e6f5a-4b3c-4d2e-9f1a-0b9c8d7e6f5a
                     orgName: Northwind Logistics
                     entityType: private
@@ -10419,6 +10542,11 @@ paths:
         Returns the full details of a specific organisation by its UUID.
         Accessible by any authenticated user.
 
+        `departments` is open to every signed-in user so that they can pick one to join; it
+        carries no member counts.
+
+        **Breaking change:** `departments` used to be a flat list with `parentId`.
+
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
@@ -10479,18 +10607,11 @@ paths:
                       departments:
                         type: array
                         description: |
-                          The organisation's departments as a flat list ordered by `path` (the ltree path,
-                          e.g. `engineering.data_platform`). Empty for an organisation without a hierarchy.
+                          The organisation's top-level departments, sub-departments nested under
+                          `subDepartments`, ordered by `path` at every level. Empty for an organisation
+                          without departments.
                         items:
-                          type: object
-                          properties:
-                            id:
-                              type: string
-                              format: uuid
-                            name:
-                              type: string
-                            path:
-                              type: string
+                          $ref: '#/components/schemas/DepartmentOutlineNode'
               example:
                 type: urn:dx:controlPlane:success
                 title: Success
@@ -10507,34 +10628,36 @@ paths:
                   createdAt: '2025-06-04T10:54:53.301846'
                   updatedAt: '2025-06-04T10:54:53.301846'
                   departments:
-                    - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                      name: Google
-                      path: google
-                      level: 1
-                    - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                      name: Engineering
-                      path: google.engineering
-                      level: 2
-                      parentId: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                    - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                      name: Platform
-                      path: google.engineering.platform
-                      level: 3
-                      parentId: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                    - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                      name: Data Services
-                      path: google.engineering.platform.data_services
-                      level: 4
-                      parentId: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
                     - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
                       name: Finance
                       path: finance
                       level: 1
-                    - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
-                      name: Payments
-                      path: finance.payments
-                      level: 2
-                      parentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
+                      subDepartments:
+                        - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
+                          name: Payments
+                          path: finance.payments
+                          level: 2
+                          subDepartments: []
+                    - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                      name: Google
+                      path: google
+                      level: 1
+                      subDepartments:
+                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                          name: Engineering
+                          path: google.engineering
+                          level: 2
+                          subDepartments:
+                            - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                              name: Platform
+                              path: google.engineering.platform
+                              level: 3
+                              subDepartments:
+                                - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                  name: Data Services
+                                  path: google.engineering.platform.data_services
+                                  level: 4
+                                  subDepartments: []
         '401':
           description: Unauthorized
           content:
@@ -11659,12 +11782,22 @@ paths:
     get:
       tags:
         - Organisation – Departments
-      summary: Get all organisation departments
+      summary: Get all organisation departments (Org Admin)
       operationId: get-auth-v2-organisation-hierarchy-departments
       description: |
-        Returns all departments configured for the specified organisation.
+        Returns the organisation's departments as a tree: each top-level department with its
+        sub-departments nested under `subDepartments`, to any depth, ordered by path at every
+        level. A department without sub-departments has an empty `subDepartments`.
 
-        The departments are returned in hierarchy path order.
+        Each department carries `adminCount` (its dept_admins) and `userCount` (users who
+        belong to it directly, its dept_admins included; members of a sub-department are
+        counted there). An organisation without departments returns an empty `result`.
+
+        Restricted to the org_admin of the organisation; the caller's organisation ID must
+        match the `{organization_id}` path parameter.
+
+        **Breaking change:** this used to be a flat list of departments carrying
+        `organizationId`, `parentId` and `updatedAt`.
 
         **Log Type:** `USER_ACTION`
       security:
@@ -11677,7 +11810,7 @@ paths:
             --header 'Authorization: Bearer <your-token>'
       responses:
         '200':
-          description: List of organisation departments
+          description: The organisation's top-level departments, sub-departments nested
           content:
             application/json:
               schema:
@@ -11692,57 +11825,59 @@ paths:
                   result:
                     type: array
                     items:
-                      $ref: '#/components/schemas/OrganizationDepartment'
+                      $ref: '#/components/schemas/DepartmentTreeNode'
               example:
                 type: urn:dx:controlPlane:success
                 title: Success
                 result:
-                  - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    name: Google
-                    level: 1
-                    path: google
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-                    name: Engineering
-                    level: 2
-                    path: google.engineering
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                    name: Platform
-                    level: 3
-                    path: google.engineering.platform
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                    name: Data Services
-                    level: 4
-                    path: google.engineering.platform.data_services
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
                   - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
                     name: Finance
-                    level: 1
                     path: finance
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    name: Payments
-                    level: 2
-                    path: finance.payments
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
+                    level: 1
+                    createdAt: '2026-11-22T14:05:47.902117'
+                    adminCount: 1
+                    userCount: 3
+                    subDepartments:
+                      - id: 6b5d2c0f-8e6a-4f7d-8c3b-2a1f0e9d8c7b
+                        name: Payments
+                        path: finance.payments
+                        level: 2
+                        createdAt: '2026-11-22T14:05:47.902117'
+                        adminCount: 0
+                        userCount: 2
+                        subDepartments: []
+                  - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                    name: Google
+                    path: google
+                    level: 1
+                    createdAt: '2026-11-20T09:30:12.418503'
+                    adminCount: 1
+                    userCount: 2
+                    subDepartments:
+                      - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                        name: Engineering
+                        path: google.engineering
+                        level: 2
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 6
+                        subDepartments:
+                          - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                            name: Platform
+                            path: google.engineering.platform
+                            level: 3
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 0
+                            userCount: 3
+                            subDepartments:
+                              - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                name: Data Services
+                                path: google.engineering.platform.data_services
+                                level: 4
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 4
+                                subDepartments: []
         '401':
           description: Unauthorized
           content:
@@ -11761,6 +11896,168 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotFound'
+    post:
+      tags:
+        - Organisation – Departments
+      summary: Add departments to the organisation (Org Admin)
+      operationId: post-auth-v2-organisation-hierarchy-departments
+      description: |
+        Org_admin defines the department tree of their own organisation, or adds to it later.
+        The departments are created immediately; no COS Admin approval is involved.
+
+        - Omit `parentDepartmentId` to add top-level departments (level 1). This is also how a
+          flat organisation gets its first departments.
+        - Set `parentDepartmentId` to an existing department to add departments below it.
+
+        Each department may carry nested `subDepartments`. The whole request is applied
+        atomically.
+
+        **Rules:**
+        - Additions only create new departments. Existing departments keep their parent, level
+          and path, so a department cannot be inserted between two existing levels: if levels 1
+          and 2 exist, the tree can be extended with level 3, 4 and so on, or with further
+          departments beside the existing ones.
+        - Names must be non-blank and unique among siblings, including departments that already
+          exist at the same place.
+        - There is no depth limit in the API; the UI limits trees to 4 levels.
+
+        Returns only the created departments, nested under `subDepartments` in the same shape as
+        the organisation's department listing. Their counts are 0. Departments added below an
+        existing one are at the top of `result`; the existing parent is not repeated.
+
+        **Breaking change:** `result` used to be a flat list of departments carrying
+        `organizationId`, `parentId` and `updatedAt`.
+
+        **Log Type:** `USER_ACTION`
+      security:
+        - authorization: []
+      x-codeSamples:
+        - lang: cURL
+          label: Add departments under an existing department
+          source: |
+            curl --location --request POST 'https://${HOSTNAME}/iudx/v2/auth/organizations/{organization_id}/hierarchy/departments' \
+            --header 'Authorization: Bearer <your-token>' \
+            --header 'Content-Type: application/json' \
+            --data '{
+              "parentDepartmentId": "5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a",
+              "departments": [ { "name": "Audit", "subDepartments": [ { "name": "Internal Audit" } ] } ]
+            }'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - departments
+              properties:
+                departments:
+                  type: array
+                  minItems: 1
+                  description: |
+                    Departments to add, each with optional nested `subDepartments`. No ids are
+                    sent; the server generates them.
+                  items:
+                    $ref: '#/components/schemas/ProposedDepartment'
+                parentDepartmentId:
+                  type: string
+                  format: uuid
+                  description: Existing department to add the departments under. Omit for top-level departments.
+            examples:
+              firstDepartments:
+                summary: 'Flat organisation: define its first departments'
+                value:
+                  departments:
+                    - name: Google
+                      subDepartments:
+                        - name: Engineering
+                    - name: Finance
+              addTopLevel:
+                summary: Add top-level departments
+                value:
+                  departments:
+                    - name: Legal
+                    - name: Human Resources
+              addUnderExisting:
+                summary: Add departments under an existing department (Finance)
+                value:
+                  parentDepartmentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
+                  departments:
+                    - name: Audit
+                      subDepartments:
+                        - name: Internal Audit
+      responses:
+        '201':
+          description: The created departments, sub-departments nested
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    example: urn:dx:controlPlane:success
+                  title:
+                    type: string
+                    example: Success
+                  detail:
+                    type: string
+                    example: Departments added successfully
+                  result:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DepartmentTreeNode'
+              example:
+                type: urn:dx:controlPlane:success
+                title: Success
+                detail: Departments added successfully
+                result:
+                  - id: 7c6e3d1a-9f7b-4a8e-8d4c-3b2a1f0e9d8c
+                    name: Audit
+                    path: finance.audit
+                    level: 2
+                    createdAt: '2026-12-17T09:30:00.000000'
+                    adminCount: 0
+                    userCount: 0
+                    subDepartments:
+                      - id: 8d7f4e2b-0a8c-4b9f-9e5d-4c3b2a1f0e9d
+                        name: Internal Audit
+                        path: finance.audit.internal_audit
+                        level: 3
+                        createdAt: '2026-12-17T09:30:00.000000'
+                        adminCount: 0
+                        userCount: 0
+                        subDepartments: []
+        '400':
+          description: Bad Request - Missing or empty departments, a blank or repeated name, or an invalid id
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/generalBadRequest'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+        '403':
+          description: Forbidden - Caller is not the admin of this organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Forbidden'
+        '404':
+          description: Not Found - `parentDepartmentId` is not a department of this organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFound'
+        '409':
+          description: Conflict - A department with the same name already exists at that place
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/unAuthorizedAccess'
   /iudx/v2/auth/organizations/{organization_id}/hierarchy/department:
     parameters:
       - name: organization_id
@@ -11776,20 +12073,23 @@ paths:
       summary: Get my department and its sub-departments (Dept Admin)
       operationId: get-auth-v2-organisation-hierarchy-my-department
       description: |
-        Returns the department the caller administers followed by all of its
-        sub-departments, ordered by path (parents precede children). The caller's
-        organisation ID must match the `{organization_id}` path parameter.
+        Returns the departments the caller administers, each with all of its sub-departments
+        nested under `subDepartments` -- the same shape, counts included, as the
+        organisation-level listing. A department the caller administers that lies below
+        another one they administer appears only nested there. The caller's organisation ID
+        must match the `{organization_id}` path parameter.
 
         Restricted to `dept_admin` users -- the org_admin uses the organisation-level
-        endpoint instead. Results cover the department the caller administers and
-        all of its sub-departments.
+        endpoint instead.
+
+        **Breaking change:** this used to be a flat list in path order.
 
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
       responses:
         '200':
-          description: List of organisation departments
+          description: The departments the caller administers, sub-departments nested
           content:
             application/json:
               schema:
@@ -11804,35 +12104,35 @@ paths:
                   result:
                     type: array
                     items:
-                      $ref: '#/components/schemas/OrganizationDepartment'
+                      $ref: '#/components/schemas/DepartmentTreeNode'
               example:
                 type: urn:dx:controlPlane:success
                 title: Success
                 result:
                   - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
                     name: Engineering
-                    level: 2
                     path: google.engineering
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-                    name: Platform
-                    level: 3
-                    path: google.engineering.platform
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
-                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                    organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parentId: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-                    name: Data Services
-                    level: 4
-                    path: google.engineering.platform.data_services
-                    createdAt: '2026-11-20T09:30:00.000000'
-                    updatedAt: '2026-11-20T09:30:00.000000'
+                    level: 2
+                    createdAt: '2026-11-20T09:30:12.418503'
+                    adminCount: 1
+                    userCount: 6
+                    subDepartments:
+                      - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                        name: Platform
+                        path: google.engineering.platform
+                        level: 3
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 0
+                        userCount: 3
+                        subDepartments:
+                          - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                            name: Data Services
+                            path: google.engineering.platform.data_services
+                            level: 4
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 0
+                            userCount: 4
+                            subDepartments: []
         '401':
           description: Unauthorized
           content:
@@ -11932,6 +12232,131 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotFound'
+    delete:
+      tags:
+        - Organisation – Departments
+      summary: Delete a department and its sub-departments (Org Admin)
+      operationId: delete-auth-v2-organisation-hierarchy-department
+      description: |
+        Deletes the department identified by `department_id` together with all of its
+        sub-departments, in one step.
+
+        Refused with `409 Conflict`, deleting nothing, while:
+        - any user belongs to the department or one of its sub-departments (as a member
+          or dept_admin) -- remove them from the department first; or
+        - any catalogue item is owned by the department or one of its sub-departments --
+          move or delete the items first.
+
+        On deletion:
+        - pending organisation join requests and pending provider-role requests for any of
+          the deleted departments are rejected (counted in the response);
+        - department membership requests for them are removed;
+        - decided join and provider-role requests are kept, without their department.
+
+        Restricted to the org_admin of the organisation; the caller's organisation ID must
+        match the `{organization_id}` path parameter. No request body.
+
+        **Log Type:** `USER_ACTION`
+      security:
+        - authorization: []
+      x-codeSamples:
+        - lang: cURL
+          label: Delete department
+          source: |
+            curl --location --request DELETE 'https://${HOSTNAME}/iudx/v2/auth/organizations/3fa85f64-5717-4562-b3fc-2c963f66afa6/hierarchy/departments/3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e' \
+            --header 'Authorization: Bearer <your-token>'
+      responses:
+        '200':
+          description: |
+            Department and its sub-departments deleted. In the example, Platform and Data
+            Services are deleted once their 7 users have been removed; Rahul Verma's pending
+            request to administer Data Services is rejected.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    example: urn:dx:controlPlane:success
+                  title:
+                    type: string
+                    example: Department deleted successfully
+                  result:
+                    $ref: '#/components/schemas/DepartmentDeletionResult'
+              example:
+                type: urn:dx:controlPlane:success
+                title: Department deleted successfully
+                result:
+                  deletedDepartmentIds:
+                    - 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                    - 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                  rejectedJoinRequests: 1
+                  rejectedProviderRequests: 0
+        '400':
+          description: Bad Request - `organization_id` or `department_id` is not a UUID
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BadRequest'
+              example:
+                type: urn:dx:controlPlane:badRequest
+                title: Bad Request
+                detail: Invalid organization ID or department ID
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+        '403':
+          description: Forbidden - Caller is not the org_admin of this organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Forbidden'
+              examples:
+                notOrgAdmin:
+                  summary: Caller is not an org_admin
+                  value:
+                    type: urn:dx:controlPlane:forbidden
+                    title: Forbidden
+                    detail: User does not have the required role.
+                otherOrganisation:
+                  summary: Department of another organisation
+                  value:
+                    type: urn:dx:controlPlane:forbidden
+                    title: Forbidden
+                    detail: The org id of the user and the path parameter are not same
+        '404':
+          description: Not Found - No such department in the organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFound'
+              example:
+                type: urn:dx:controlPlane:notFound
+                title: Not Found
+                detail: Department not found
+        '409':
+          description: Conflict - Users belong to, or catalogue items are owned by, the department or one of its sub-departments
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              examples:
+                hasUsers:
+                  summary: Users belong to it or a sub-department
+                  value:
+                    type: urn:dx:controlPlane:conflict
+                    title: Conflict
+                    detail: 'Department ''Platform'' cannot be deleted: 7 users belong to it or its sub-departments. Remove them from the department first.'
+                hasItems:
+                  summary: Catalogue items are owned by it or a sub-department
+                  value:
+                    type: urn:dx:controlPlane:conflict
+                    title: Conflict
+                    detail: 'Department ''Platform'' cannot be deleted: 2 catalogue items are owned by it or its sub-departments. Move or delete them first.'
   /iudx/v2/auth/organizations/{organization_id}/hierarchy/departments/{department_id}/children:
     parameters:
       - name: organization_id
@@ -12116,587 +12541,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotFound'
-  /iudx/v2/auth/admin/organisations/department-requests:
-    get:
-      tags:
-        - Organisation – Hierarchy Definition
-      summary: List department requests across organisations (COS Admin)
-      operationId: get-auth-v2-admin-organisation-department-requests
-      description: |
-        Cos_admin's review queue: department definition / add-department requests from
-        every organisation, newest first. Filter with `status=pending` for the queue, and
-        optionally by `organizationId`. Each item includes `parentDepartment` (name and
-        path) when departments are being added under an existing one.
-        Approve or reject with the definition-request PUT endpoint.
-
-        **Log Type:** `USER_ACTION`
-      security:
-        - authorization: []
-      parameters:
-        - $ref: '#/components/parameters/PageParam'
-        - $ref: '#/components/parameters/SizeParam'
-        - $ref: '#/components/parameters/SortingParam'
-        - $ref: '#/components/parameters/StatusParam'
-        - name: organizationId
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uuid
-      responses:
-        '200':
-          description: Paginated department requests
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  type:
-                    type: string
-                    example: urn:dx:controlPlane:success
-                  title:
-                    type: string
-                    example: Success
-                  result:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/OrganizationHierarchyDefinitionRequestListItem'
-                  paginationInfo:
-                    $ref: '#/components/schemas/PaginationInfo'
-              example:
-                type: urn:dx:controlPlane:success
-                title: Success
-                result:
-                  - id: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
-                    organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parent_node_id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    proposed_hierarchy:
-                      departments:
-                        - name: Audit
-                          subDepartments:
-                            - name: Internal Audit
-                              subDepartments: []
-                    status: pending
-                    created_at: '2026-11-20T09:30:00.000000'
-                    updated_at: '2026-11-20T09:30:00.000000'
-                    parentDepartment:
-                      id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                      name: Finance
-                      hierarchy:
-                        - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                          name: Finance
-                      path: finance
-                  - id: 1b2c3d4e-5f6a-4b7c-9d8e-0f1a2b3c4d5e
-                    organization_id: 8d7e6f5a-4b3c-4d2e-9f1a-0b9c8d7e6f5a
-                    proposed_hierarchy:
-                      departments:
-                        - name: Fleet
-                          subDepartments:
-                            - name: Maintenance
-                              subDepartments: []
-                        - name: Warehousing
-                          subDepartments: []
-                    status: pending
-                    created_at: '2026-11-20T09:30:00.000000'
-                    updated_at: '2026-11-20T09:30:00.000000'
-                paginationInfo:
-                  page: 1
-                  size: 10
-                  totalCount: 2
-                  totalPages: 1
-                  hasNext: false
-                  hasPrevious: false
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Unauthorized'
-        '403':
-          description: Forbidden - Caller is not a COS Admin
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Forbidden'
-  /iudx/v2/auth/organizations/{organization_id}/hierarchy/definition-requests:
-    parameters:
-      - name: organization_id
-        in: path
-        required: true
-        description: UUID of the organisation.
-        schema:
-          type: string
-          format: uuid
-    post:
-      tags:
-        - Organisation – Hierarchy Definition
-      summary: Propose departments for the organisation (define or add later)
-      operationId: post-auth-v2-organisation-hierarchy-definition-requests
-      description: |
-        Org_admin proposes departments for their own organisation. Cos_admin approves
-        or rejects the whole proposal as a single atomic unit (see the approve
-        endpoint below) -- there is no per-department approval step.
-
-        Every organisation starts flat. The first request defines its departments.
-        Departments can be **added later** with further requests:
-        - omit `parentDepartmentId` to add new top-level departments, or
-        - set `parentDepartmentId` to an existing department to add departments
-          (each with optional sub-departments) under it.
-
-        Only one request can be pending per organisation at a time. The proposal is
-        checked when submitted and again when approved.
-
-        **Tree rules:**
-        - The organisation itself is the top of the tree; with no `parentDepartmentId`
-          the listed departments are top-level (level 1) departments, each with
-          optional nested `subDepartments`.
-        - Department names must be non-blank and unique among siblings -- including
-          departments that already exist at the same place.
-        - There is no depth limit in the API; the UI limits trees to 4 levels.
-        - The org_admin administers the whole organisation by role and is not
-          attached to any department.
-
-        **Log Type:** `USER_ACTION`
-      security:
-        - authorization: []
-      x-codeSamples:
-        - lang: cURL
-          label: Submit a department tree
-          source: |
-            curl --location --request POST 'https://${HOSTNAME}/iudx/v2/auth/organisations/{organization_id}/hierarchy/definition-requests' \
-            --header 'Authorization: Bearer <your-token>' \
-            --header 'Content-Type: application/json' \
-            --data '{
-              "departments": [
-                {
-                  "name": "Engineering",
-                  "subDepartments": [
-                    { "name": "Data Platform" },
-                    { "name": "Field Systems" }
-                  ]
-                },
-                { "name": "Finance" }
-              ]
-            }'
-        - lang: cURL
-          label: Add departments later, under an existing department
-          source: |
-            curl --location --request POST 'https://${HOSTNAME}/iudx/v2/auth/organisations/{organization_id}/hierarchy/definition-requests' \
-            --header 'Authorization: Bearer <your-token>' \
-            --header 'Content-Type: application/json' \
-            --data '{
-              "parentDepartmentId": "2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d",
-              "departments": [ { "name": "Payments", "subDepartments": [ { "name": "Refunds" } ] } ]
-            }'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - departments
-              properties:
-                departments:
-                  type: array
-                  minItems: 1
-                  description: |
-                    The organisation's top-level departments, each with nested
-                    `subDepartments`. The organisation itself is the implicit top
-                    of the tree. No ids are sent -- the server generates them when
-                    the tree is applied.
-                  items:
-                    $ref: '#/components/schemas/ProposedDepartment'
-                parentDepartmentId:
-                  type: string
-                  format: uuid
-                  description: |
-                    Existing department to add the departments under. Omit to add
-                    top-level departments (and for an organisation's first request).
-            examples:
-              firstDepartments:
-                summary: 'Flat organisation: define its first departments'
-                value:
-                  departments:
-                    - name: Google
-                      subDepartments:
-                        - name: Engineering
-                          subDepartments:
-                            - name: Platform
-                              subDepartments:
-                                - name: Data Services
-                    - name: Finance
-                      subDepartments:
-                        - name: Payments
-              addTopLevel:
-                summary: 'Add later: new top-level departments'
-                value:
-                  departments:
-                    - name: Legal
-                    - name: Human Resources
-              addUnderExisting:
-                summary: 'Add later: departments under an existing department (Finance)'
-                value:
-                  parentDepartmentId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                  departments:
-                    - name: Audit
-                      subDepartments:
-                        - name: Internal Audit
-      responses:
-        '201':
-          description: Hierarchy definition request submitted successfully
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  type:
-                    type: string
-                    example: urn:dx:controlPlane:success
-                  title:
-                    type: string
-                    example: Success
-                  result:
-                    $ref: '#/components/schemas/OrganizationHierarchyDefinitionRequest'
-              example:
-                type: urn:dx:controlPlane:success
-                title: Success
-                result:
-                  id: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
-                  organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                  parentNodeId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                  departments:
-                    - name: Audit
-                      subDepartments:
-                        - name: Internal Audit
-                          subDepartments: []
-                  status: pending
-                  remarks: null
-                  createdAt: '2026-11-20T09:30:00.000000'
-                  updatedAt: '2026-11-20T09:30:00.000000'
-                  parentDepartment:
-                    id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    name: Finance
-                    hierarchy:
-                      - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                        name: Finance
-                    path: finance
-        '400':
-          description: Bad Request - Invalid or empty proposed department tree
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/generalBadRequest'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Unauthorized'
-        '403':
-          description: Forbidden - Caller is not the organisation's admin
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Forbidden'
-        '404':
-          description: Not Found - Organisation does not exist, or `parentDepartmentId` is not one of its departments
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotFound'
-        '409':
-          description: Conflict - A request is already pending, or a proposed name already exists at that place
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unAuthorizedAccess'
-    get:
-      tags:
-        - Organisation – Hierarchy Definition
-      summary: Get all hierarchy definition requests for an organisation
-      operationId: get-auth-v2-organisation-hierarchy-definition-requests
-      description: |
-        Returns every hierarchy definition request submitted for the specified
-        organisation, regardless of status.
-
-        **Log Type:** `USER_ACTION`
-      security:
-        - authorization: []
-      x-codeSamples:
-        - lang: cURL
-          label: Get hierarchy definition requests
-          source: |
-            curl --location 'https://${HOSTNAME}/iudx/v2/auth/organisations/{organization_id}/hierarchy/definition-requests' \
-            --header 'Authorization: Bearer <your-token>'
-      responses:
-        '200':
-          description: List of hierarchy definition requests
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  type:
-                    type: string
-                    example: urn:dx:controlPlane:success
-                  title:
-                    type: string
-                    example: Success
-                  result:
-                    type: array
-                    items:
-                      $ref: '#/components/schemas/OrganizationHierarchyDefinitionRequestListItem'
-              example:
-                type: urn:dx:controlPlane:success
-                title: Success
-                result:
-                  - id: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
-                    organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    parent_node_id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    proposed_hierarchy:
-                      departments:
-                        - name: Audit
-                          subDepartments:
-                            - name: Internal Audit
-                              subDepartments: []
-                    status: pending
-                    created_at: '2026-11-20T09:30:00.000000'
-                    updated_at: '2026-11-20T09:30:00.000000'
-                    parentDepartment:
-                      id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                      name: Finance
-                      hierarchy:
-                        - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                          name: Finance
-                      path: finance
-                  - id: 9f8e7d6c-5b4a-4c3d-9e2f-1a0b9c8d7e6f
-                    organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                    proposed_hierarchy:
-                      departments:
-                        - name: Google
-                          subDepartments:
-                            - name: Engineering
-                              subDepartments:
-                                - name: Platform
-                                  subDepartments:
-                                    - name: Data Services
-                                      subDepartments: []
-                        - name: Finance
-                          subDepartments:
-                            - name: Payments
-                              subDepartments: []
-                    status: granted
-                    remarks: Approved as proposed
-                    created_at: '2026-11-20T09:30:00.000000'
-                    updated_at: '2026-11-21T14:05:12.481920'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Unauthorized'
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Forbidden'
-  /iudx/v2/auth/organizations/{organization_id}/hierarchy/definition-requests/{request_id}:
-    parameters:
-      - name: organization_id
-        in: path
-        required: true
-        description: UUID of the organisation.
-        schema:
-          type: string
-          format: uuid
-      - name: request_id
-        in: path
-        required: true
-        description: UUID of the hierarchy definition request.
-        schema:
-          type: string
-          format: uuid
-    get:
-      tags:
-        - Organisation – Hierarchy Definition
-      summary: Get a hierarchy definition request
-      operationId: get-auth-v2-organisation-hierarchy-definition-request
-      description: |
-        Returns the hierarchy definition request identified by `request_id`.
-
-        **Log Type:** `USER_ACTION`
-      security:
-        - authorization: []
-      responses:
-        '200':
-          description: Hierarchy definition request
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  type:
-                    type: string
-                    example: urn:dx:controlPlane:success
-                  title:
-                    type: string
-                    example: Success
-                  result:
-                    $ref: '#/components/schemas/OrganizationHierarchyDefinitionRequest'
-              example:
-                type: urn:dx:controlPlane:success
-                title: Success
-                result:
-                  id: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
-                  organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                  parentNodeId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                  departments:
-                    - name: Audit
-                      subDepartments:
-                        - name: Internal Audit
-                          subDepartments: []
-                  status: pending
-                  remarks: null
-                  createdAt: '2026-11-20T09:30:00.000000'
-                  updatedAt: '2026-11-20T09:30:00.000000'
-                  parentDepartment:
-                    id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                    name: Finance
-                    hierarchy:
-                      - id: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                        name: Finance
-                    path: finance
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Unauthorized'
-        '403':
-          description: Forbidden
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Forbidden'
-        '404':
-          description: Not Found - Request does not exist
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotFound'
-    put:
-      tags:
-        - Organisation – Hierarchy Definition
-      summary: Approve or reject a hierarchy definition request
-      operationId: put-auth-v2-organisation-hierarchy-definition-request
-      description: |
-        Cos_admin approves or rejects the entire proposed department tree as one
-        atomic unit. On approval, the whole tree is created, the organisation's
-        hierarchy is enabled. The org_admin needs no department assignment --
-        they administer the whole organisation by role.
-
-        **Log Type:** `USER_ACTION`
-      security:
-        - authorization: []
-      x-codeSamples:
-        - lang: cURL
-          label: Approve a hierarchy definition request
-          source: |
-            curl --location --request PUT 'https://${HOSTNAME}/iudx/v2/auth/organisations/{organization_id}/hierarchy/definition-requests/{request_id}' \
-            --header 'Authorization: Bearer <your-token>' \
-            --header 'Content-Type: application/json' \
-            --data '{ "status": "granted" }'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required:
-                - status
-              properties:
-                status:
-                  type: string
-                  enum:
-                    - granted
-                    - rejected
-                remarks:
-                  type: string
-            examples:
-              approve:
-                summary: 'Approve: the departments are added'
-                value:
-                  status: granted
-                  remarks: Approved as proposed
-              reject:
-                summary: Reject
-                value:
-                  status: rejected
-                  remarks: Please merge Audit into Finance instead
-      responses:
-        '200':
-          description: Hierarchy definition request updated successfully
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  type:
-                    type: string
-                    example: urn:dx:controlPlane:success
-                  title:
-                    type: string
-                    example: Success
-                  result:
-                    $ref: '#/components/schemas/OrganizationHierarchyDefinitionRequest'
-              example:
-                type: urn:dx:controlPlane:success
-                title: Success
-                result:
-                  id: 0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d
-                  organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                  parentNodeId: 5a4c1b9e-7d5f-4e6c-9b2a-1f0e9d8c7b6a
-                  departments:
-                    - name: Audit
-                      subDepartments:
-                        - name: Internal Audit
-                          subDepartments: []
-                  status: granted
-                  remarks: Approved as proposed
-                  createdAt: '2026-11-20T09:30:00.000000'
-                  updatedAt: '2026-11-21T14:05:12.481920'
-        '400':
-          description: Bad Request - Invalid status
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/generalBadRequest'
-        '401':
-          description: Unauthorized
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Unauthorized'
-        '403':
-          description: Forbidden - Caller is not cos_admin
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Forbidden'
-        '404':
-          description: Not Found - Request does not exist
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/NotFound'
-        '409':
-          description: Conflict - Request has already been processed
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/unAuthorizedAccess'
   /iudx/v2/auth/organizations/{organization_id}/users/{user_id}/dept-admin:
     parameters:
       - name: organization_id
@@ -12766,6 +12610,35 @@ paths:
                   title:
                     type: string
                     example: Success
+                  result:
+                    type: object
+                    properties:
+                      id:
+                        type: string
+                        format: uuid
+                      organizationId:
+                        type: string
+                        format: uuid
+                      userId:
+                        type: string
+                        format: uuid
+                      nodeId:
+                        type: string
+                        format: uuid
+                        description: The department assigned
+                      role:
+                        type: string
+                        example: DEPT_ADMIN
+                      deptAdmin:
+                        type: boolean
+                      createdAt:
+                        type: string
+                      updatedAt:
+                        type: string
+                      user:
+                        $ref: '#/components/schemas/DepartmentMemberDetails'
+                      department:
+                        $ref: '#/components/schemas/DepartmentRef'
               example:
                 type: urn:dx:controlPlane:success
                 title: Success
@@ -12773,16 +12646,30 @@ paths:
                   id: 44444444-5555-4666-8777-888888888888
                   organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
                   userId: f3c4d5e6-f7a8-4b92-8c1d-2e3f4a5b6c7d
-                  userName: Rahul Verma
+                  nodeId: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
                   role: DEPT_ADMIN
-                  jobTitle: Head of Data Services
-                  empId: ABC-0057
-                  orgManagerPhoneNo: null
-                  officialEmail: rahul.verma@abctech.example.com
-                  hierarchyNodeId: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-                  adminOfNodeId: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                  deptAdmin: true
                   createdAt: '2026-11-20T09:30:00.000000'
                   updatedAt: '2026-11-21T14:05:12.481920'
+                  user:
+                    id: f3c4d5e6-f7a8-4b92-8c1d-2e3f4a5b6c7d
+                    name: Rahul Verma
+                    first_name: Rahul
+                    last_name: Verma
+                    email: rahul.verma@example.com
+                  department:
+                    id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                    name: Data Services
+                    path: google.engineering.platform.data_services
+                    hierarchy:
+                      - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                      - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                        name: Engineering
+                      - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                        name: Platform
+                      - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                        name: Data Services
         '400':
           description: Bad Request - departmentId missing or invalid
           content:
@@ -12807,7 +12694,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/NotFound'
-  /iudx/v2/auth/organizations/{organization_id}/dept-admin-requests:
+  /iudx/v2/auth/organizations/{organization_id}/department-membership-requests:
     parameters:
       - name: organization_id
         in: path
@@ -12818,20 +12705,78 @@ paths:
           format: uuid
     post:
       tags:
-        - Organisation – Department Admins
-      summary: Request to become admin of my own department
-      operationId: post-auth-v2-organisation-dept-admin-requests
+        - Organisation – Department Membership
+      summary: Request to join a department as member or department admin
+      operationId: post-auth-v2-organisation-department-membership-requests
       description: |
-        A member requests to become the admin of the department they already
-        belong to. Approvable by the org_admin or any strict ancestor dept_admin
-        above them (never by the department's own, not-yet-existing admin).
+        An existing member of the organisation asks to join another department,
+        either as a plain `member` (default) or as its `dept_admin`. A member may
+        belong to, and administer, several departments.
+
+        Approvers:
+        - **member** request: the org_admin, or a dept_admin of that department
+          or any department above it.
+        - **dept_admin** request: the org_admin, or a dept_admin *strictly above*
+          that department. A dept_admin may approve their own request for a
+          department below one they administer.
+
+        The caller's organisation (from token) must match `{organization_id}`.
+
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
 
         **Log Type:** `USER_ACTION`
       security:
         - authorization: []
+      x-codeSamples:
+        - lang: cURL
+          label: Request to join a department
+          source: |
+            curl --location --request POST 'https://${HOSTNAME}/iudx/v2/auth/organizations/{organization_id}/department-membership-requests' \
+            --header 'Authorization: Bearer <your-token>' \
+            --header 'Content-Type: application/json' \
+            --data '{ "departmentId": "4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f", "departmentRole": "member" }'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - departmentId
+              properties:
+                departmentId:
+                  type: string
+                  format: uuid
+                  description: The department to join.
+                departmentRole:
+                  type: string
+                  enum:
+                    - member
+                    - dept_admin
+                  default: member
+                  description: The role asked for in that department.
+                additionalInfo:
+                  type: object
+                  additionalProperties: true
+                  description: Optional, UI-owned details (e.g. a purpose). Stored and returned as-is.
+            examples:
+              member:
+                summary: Join another department as a member
+                value:
+                  departmentId: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                  departmentRole: member
+              deptAdmin:
+                summary: Ask to become the admin of a department
+                value:
+                  departmentId: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                  departmentRole: dept_admin
+                  additionalInfo:
+                    purpose: I lead the Data Services team.
       responses:
-        '201':
-          description: Dept_admin request submitted successfully
+        '200':
+          description: Department membership request submitted successfully
           content:
             application/json:
               schema:
@@ -12844,18 +12789,70 @@ paths:
                     type: string
                     example: Success
                   result:
-                    $ref: '#/components/schemas/DeptAdminRequest'
+                    $ref: '#/components/schemas/DepartmentMembershipRequest'
               example:
                 type: urn:dx:controlPlane:success
                 title: Success
                 result:
                   id: 2c3d4e5f-6a7b-4c8d-8e9f-1a2b3c4d5e6f
-                  organizationId: 3fa85f64-5717-4562-b3fc-2c963f66afa6
-                  userId: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
-                  requestedNodeId: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                  organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                  user_id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                  requested_node_id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                  requested_role: dept_admin
+                  additional_info:
+                    purpose: I lead the Data Services team.
                   status: pending
-                  createdAt: '2026-11-20T09:30:00.000000'
-                  updatedAt: '2026-11-20T09:30:00.000000'
+                  created_at: '2026-12-08T09:30:00.000000'
+                  updated_at: '2026-12-08T09:30:00.000000'
+                  user:
+                    id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                    name: Priya Nair
+                    first_name: Priya
+                    last_name: Nair
+                    email: priya.nair@example.com
+                  department:
+                    id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                    name: Data Services
+                    path: google.engineering.platform.data_services
+                    hierarchy:
+                      id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                      name: Google
+                      path: google
+                      level: 1
+                      createdAt: '2026-11-20T09:30:12.418503'
+                      adminCount: 1
+                      userCount: 2
+                      subDepartments:
+                        - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                          name: Engineering
+                          path: google.engineering
+                          level: 2
+                          createdAt: '2026-11-20T09:30:12.418503'
+                          adminCount: 1
+                          userCount: 6
+                          subDepartments:
+                            - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                              name: Platform
+                              path: google.engineering.platform
+                              level: 3
+                              createdAt: '2026-11-20T09:30:12.418503'
+                              adminCount: 0
+                              userCount: 3
+                              subDepartments:
+                                - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                  name: Data Services
+                                  path: google.engineering.platform.data_services
+                                  level: 4
+                                  createdAt: '2026-11-20T09:30:12.418503'
+                                  adminCount: 0
+                                  userCount: 4
+                                  subDepartments: []
+        '400':
+          description: Bad Request - departmentId missing or invalid, departmentRole not member or dept_admin, or additionalInfo not a JSON object
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/generalBadRequest'
         '401':
           description: Unauthorized
           content:
@@ -12863,18 +12860,192 @@ paths:
               schema:
                 $ref: '#/components/schemas/Unauthorized'
         '403':
-          description: Forbidden - Caller is not a member of any department
+          description: Forbidden - Caller is not a member of this organisation
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/Forbidden'
+        '404':
+          description: Not Found - Department does not exist in this organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFound'
         '409':
-          description: Conflict - Already admin of this department, or a request is already pending
+          description: Conflict - Already a member (or admin) of this department, or a request is already pending
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/unAuthorizedAccess'
-  /iudx/v2/auth/organizations/{organization_id}/dept-admin-requests/{request_id}:
+    get:
+      tags:
+        - Organisation – Department Membership
+      summary: List department membership requests the caller can act on
+      operationId: get-auth-v2-organisation-department-membership-requests
+      description: |
+        Paginated list of department membership requests.
+
+        - **org_admin**: every request of the organisation; `departmentId`
+          narrows to that department and its sub-departments.
+        - **dept_admin**: member requests anywhere in the departments they
+          administer (and below), and dept_admin requests strictly below a
+          department they administer, including their own. `departmentScope`
+          narrows the list.
+
+        Each row carries the requested `department` (id, name, hierarchy, path)
+        and the requester's Keycloak roles.
+
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
+
+        **Log Type:** `USER_ACTION`
+      security:
+        - authorization: []
+      parameters:
+        - $ref: '#/components/parameters/DepartmentScopeParam'
+        - $ref: '#/components/parameters/DepartmentIdParam'
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/SizeParam'
+        - $ref: '#/components/parameters/SortingParam'
+        - $ref: '#/components/parameters/StatusParam'
+        - name: userId
+          in: query
+          required: false
+          description: Only requests made by this user.
+          schema:
+            type: string
+            format: uuid
+        - name: departmentRole
+          in: query
+          required: false
+          description: Only requests for this role.
+          schema:
+            type: string
+            enum:
+              - member
+              - dept_admin
+      x-codeSamples:
+        - lang: cURL
+          label: List pending department membership requests
+          source: |
+            curl --location 'https://${HOSTNAME}/iudx/v2/auth/organizations/{organization_id}/department-membership-requests?status=pending&page=1&size=10' \
+            --header 'Authorization: Bearer <your-token>'
+      responses:
+        '200':
+          description: Paginated list of department membership requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    example: urn:dx:controlPlane:success
+                  title:
+                    type: string
+                    example: Success
+                  result:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/DepartmentMembershipRequest'
+                        - type: object
+                          properties:
+                            roles:
+                              type: array
+                              items:
+                                type: string
+                              description: Keycloak roles of the user
+                            account_enabled:
+                              type: boolean
+                              description: Whether the user's account is active in Keycloak
+                  paginationInfo:
+                    $ref: '#/components/schemas/PaginationInfo'
+              example:
+                type: urn:dx:controlPlane:success
+                title: Success
+                result:
+                  - id: 2c3d4e5f-6a7b-4c8d-8e9f-1a2b3c4d5e6f
+                    organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    user_id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                    requested_node_id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                    requested_role: member
+                    status: pending
+                    created_at: '2026-12-08T09:30:00.000000'
+                    updated_at: '2026-12-08T09:30:00.000000'
+                    user:
+                      id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                      name: Priya Nair
+                      first_name: Priya
+                      last_name: Nair
+                      email: priya.nair@example.com
+                    department:
+                      id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                      name: Data Services
+                      path: google.engineering.platform.data_services
+                      hierarchy:
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
+                    roles:
+                      - consumer
+                    account_enabled: true
+                paginationInfo:
+                  page: 1
+                  size: 10
+                  totalCount: 1
+                  totalPages: 1
+                  hasNext: false
+                  hasPrevious: false
+        '400':
+          description: Bad Request - Invalid organisation ID or filter
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/generalBadRequest'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+        '403':
+          description: Forbidden - Caller is not the org_admin or a dept_admin of this organisation
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Forbidden'
+  /iudx/v2/auth/organizations/{organization_id}/department-membership-requests/{request_id}:
     parameters:
       - name: organization_id
         in: path
@@ -12886,18 +13057,27 @@ paths:
       - name: request_id
         in: path
         required: true
-        description: UUID of the dept_admin request.
+        description: UUID of the department membership request.
         schema:
           type: string
           format: uuid
     put:
       tags:
-        - Organisation – Department Admins
-      summary: Approve or reject a dept_admin self-request
-      operationId: put-auth-v2-organisation-dept-admin-request
+        - Organisation – Department Membership
+      summary: Approve or reject a department membership request
+      operationId: put-auth-v2-organisation-department-membership-request
       description: |
-        Org_admin, or a strict ancestor dept_admin above the requester's
-        department, approves or rejects the request.
+        Approves (`granted`) or rejects (`rejected`) a department membership
+        request.
+
+        - **member** request: the org_admin, or a dept_admin of that department
+          or any department above it.
+        - **dept_admin** request: the org_admin, or a dept_admin strictly above
+          that department (a department's admin cannot appoint a peer). A
+          dept_admin may approve their own request for a department below one
+          they administer.
+
+        On approval the user is added to the department with the requested role.
 
         **Log Type:** `USER_ACTION`
       security:
@@ -12920,7 +13100,7 @@ paths:
                   type: string
             examples:
               approve:
-                summary: Approve (only someone above the department may)
+                summary: Approve
                 value:
                   status: granted
                   remarks: Welcome aboard
@@ -12931,7 +13111,7 @@ paths:
                   remarks: Platform already has an admin
       responses:
         '200':
-          description: Dept_admin request updated successfully
+          description: Department membership request updated successfully
           content:
             application/json:
               schema:
@@ -12943,8 +13123,14 @@ paths:
                   title:
                     type: string
                     example: Success
+                  result:
+                    type: string
+              example:
+                type: urn:dx:controlPlane:success
+                title: Success
+                result: Department membership request approved successfully
         '400':
-          description: Bad Request - Invalid status
+          description: Bad Request - Invalid IDs or status (only granted or rejected)
           content:
             application/json:
               schema:
@@ -12973,6 +13159,199 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/unAuthorizedAccess'
+  /iudx/v2/auth/user/organisations/department-membership-requests:
+    get:
+      tags:
+        - Organisation – Department Membership
+      summary: List my department membership requests
+      operationId: get-auth-v2-user-department-membership-requests
+      description: |
+        The caller's own department membership requests in their current
+        organisation, newest first, each with the requested `department`.
+        Returns an empty list when the caller belongs to no organisation.
+
+        The requested department is under `department`, with its place in the organisation in `department.hierarchy` -- the chain from the top-level department down to it, nested under `subDepartments`, each level with `adminCount` and `userCount` (see `RequestDepartment`).
+
+        **Breaking change:** `department.hierarchy` used to be a flat array of `{id, name}`, one per level.
+
+        **Log Type:** `USER_ACTION`
+      security:
+        - authorization: []
+      x-codeSamples:
+        - lang: cURL
+          label: My department membership requests
+          source: |
+            curl --location 'https://${HOSTNAME}/iudx/v2/auth/user/organisations/department-membership-requests' \
+            --header 'Authorization: Bearer <your-token>'
+      responses:
+        '200':
+          description: The caller's department membership requests
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    example: urn:dx:controlPlane:success
+                  title:
+                    type: string
+                    example: Success
+                  result:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/DepartmentMembershipRequest'
+              example:
+                type: urn:dx:controlPlane:success
+                title: Success
+                result:
+                  - id: 2c3d4e5f-6a7b-4c8d-8e9f-1a2b3c4d5e6f
+                    organization_id: 3fa85f64-5717-4562-b3fc-2c963f66afa6
+                    user_id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                    requested_node_id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                    requested_role: dept_admin
+                    status: pending
+                    created_at: '2026-12-08T09:30:00.000000'
+                    updated_at: '2026-12-08T09:30:00.000000'
+                    user:
+                      id: e2b3c4d5-e6f7-4a81-9b0c-1d2e3f4a5b6c
+                      name: Priya Nair
+                      first_name: Priya
+                      last_name: Nair
+                      email: priya.nair@example.com
+                    department:
+                      id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                      name: Data Services
+                      path: google.engineering.platform.data_services
+                      hierarchy:
+                        id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+                        name: Google
+                        path: google
+                        level: 1
+                        createdAt: '2026-11-20T09:30:12.418503'
+                        adminCount: 1
+                        userCount: 2
+                        subDepartments:
+                          - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+                            name: Engineering
+                            path: google.engineering
+                            level: 2
+                            createdAt: '2026-11-20T09:30:12.418503'
+                            adminCount: 1
+                            userCount: 6
+                            subDepartments:
+                              - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+                                name: Platform
+                                path: google.engineering.platform
+                                level: 3
+                                createdAt: '2026-11-20T09:30:12.418503'
+                                adminCount: 0
+                                userCount: 3
+                                subDepartments:
+                                  - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+                                    name: Data Services
+                                    path: google.engineering.platform.data_services
+                                    level: 4
+                                    createdAt: '2026-11-20T09:30:12.418503'
+                                    adminCount: 0
+                                    userCount: 4
+                                    subDepartments: []
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+  /iudx/v2/auth/organisations/{id}/users/{user_id}/departments/{department_id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: UUID of the organisation.
+        schema:
+          type: string
+          format: uuid
+      - name: user_id
+        in: path
+        required: true
+        description: UUID of the member.
+        schema:
+          type: string
+          format: uuid
+      - name: department_id
+        in: path
+        required: true
+        description: UUID of the department to remove the member from.
+        schema:
+          type: string
+          format: uuid
+    delete:
+      tags:
+        - Organisation – Department Membership
+      summary: Remove a member from a department
+      operationId: delete-auth-v2-organisation-user-department
+      description: |
+        Removes the member from one department. They stay in the organisation
+        and in any other departments. If they were that department's admin, the
+        admin role for it goes too.
+
+        Allowed for the org_admin, or a dept_admin when the department is in a
+        subtree they administer. A dept_admin cannot remove themself, the
+        org_admin, or the admin of their own or a higher department.
+
+        **Log Type:** `USER_ACTION`
+      security:
+        - authorization: []
+      x-codeSamples:
+        - lang: cURL
+          label: Remove a member from a department
+          source: |
+            curl --location --request DELETE 'https://${HOSTNAME}/iudx/v2/auth/organisations/{id}/users/{user_id}/departments/{department_id}' \
+            --header 'Authorization: Bearer <your-token>'
+      responses:
+        '200':
+          description: Member removed from the department
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    example: urn:dx:controlPlane:success
+                  title:
+                    type: string
+                    example: Success
+                  result:
+                    type: string
+              example:
+                type: urn:dx:controlPlane:success
+                title: Success
+                result: User removed from the department successfully
+        '400':
+          description: Bad Request - Invalid IDs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/generalBadRequest'
+        '401':
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Unauthorized'
+        '403':
+          description: Forbidden - Caller may not manage this member or department
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Forbidden'
+        '404':
+          description: Not Found - User is not a member of this department
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotFound'
   /iudx/v2/auth/user/platform/provider-requests:
     post:
       tags:
@@ -14314,7 +14693,12 @@ paths:
         For a delegated call the delegator's shares are returned.
 
         Both active and revoked shares are returned unless `status` is given. Each record
-        carries the shared item's name, type and organization from the catalogue.
+        carries the shared item's name, type, organization and catalogue status from the
+        catalogue.
+
+        An item can be shared before it is verified, published or has its data uploaded. Use
+        `itemActive=true` for only shares of items that are live in the catalogue, or
+        `itemActive=false` for only those that are not.
       operationId: get-cat-v2-asset-shares-provider
       security:
         - authorization: []
@@ -14322,6 +14706,7 @@ paths:
         - $ref: '#/components/parameters/ShareStatusParam'
         - $ref: '#/components/parameters/ShareTypeParam'
         - $ref: '#/components/parameters/ShareItemIdParam'
+        - $ref: '#/components/parameters/ShareItemActiveParam'
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/SizeParam'
         - $ref: '#/components/parameters/ShareSortParam'
@@ -14389,6 +14774,7 @@ paths:
         - $ref: '#/components/parameters/ShareStatusParam'
         - $ref: '#/components/parameters/ShareTypeParam'
         - $ref: '#/components/parameters/ShareItemIdParam'
+        - $ref: '#/components/parameters/ShareItemActiveParam'
         - $ref: '#/components/parameters/ShareProviderIdParam'
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/SizeParam'
@@ -14456,6 +14842,7 @@ paths:
         - $ref: '#/components/parameters/ShareStatusParam'
         - $ref: '#/components/parameters/ShareTypeParam'
         - $ref: '#/components/parameters/ShareItemIdParam'
+        - $ref: '#/components/parameters/ShareItemActiveParam'
         - $ref: '#/components/parameters/ShareProviderIdParam'
         - $ref: '#/components/parameters/PageParam'
         - $ref: '#/components/parameters/SizeParam'
@@ -18595,6 +18982,18 @@ components:
       schema:
         type: string
         format: uuid
+    ShareItemActiveParam:
+      name: itemActive
+      in: query
+      description: |
+        `true`: only shares of items that are active in the catalogue -- publishStatus `ACTIVE`,
+        itemStatus `VERIFIED`, `VERIFIED-SFTP` or `VERIFIED-API` and, for DataBank and AiModel
+        items, dataUploadStatus `true` (the rule the catalogue search applies). `false`: only
+        shares of items still in the catalogue that are not active. Shares of items no longer in
+        the catalogue match neither. Omit for all shares.
+      required: false
+      schema:
+        type: boolean
     ShareSortParam:
       name: sort
       in: query
@@ -19405,7 +19804,14 @@ components:
             properties:
               data:
                 type: object
-                description: Resource server response payload
+                description: |
+                  Resource server response payload.
+
+                  For `NGSI-LD` and `GATEWAY` it contains the broker credentials plus where the
+                  adaptor must publish its metrics logs:
+                  - `metricsExchange` (GATEWAY only): exchange in the internal vhost, named after the dataset id.
+                    NGSI-LD adaptors publish metrics on their existing data exchange (`id`).
+                  - `metricsRoutingKey`: routing key for metrics messages, `<datasetId>/metrics`.
                 additionalProperties: true
       example:
         itemId: 8bc9543d-7474-4f18-87ba-6bab02ab47e3
@@ -19421,6 +19827,17 @@ components:
               URL: databroker.iudx.io
               port: 24567
               vHost: IUDX-V2
+              metricsRoutingKey: 8bc9543d-7474-4f18-87ba-6bab02ab47e3/metrics
+          GATEWAY:
+            data:
+              username: 2f945b8d-0cc8-4c5d-9a3e-53fa88e6e9b2
+              apiKey: Use the apiKey returned on registration, if lost please use /resetPassword API
+              id: 8bc9543d-7474-4f18-87ba-6bab02ab47e3
+              URL: databroker.iudx.io
+              port: 24567
+              vHost: IUDX-V2-INTERNAL
+              metricsExchange: 8bc9543d-7474-4f18-87ba-6bab02ab47e3
+              metricsRoutingKey: 8bc9543d-7474-4f18-87ba-6bab02ab47e3/metrics
           FILE:
             data:
               status: created
@@ -26254,45 +26671,90 @@ components:
           type: string
           format: date-time
           description: Timestamp when the request was last updated
-    DepartmentRef:
+    DepartmentTreeNode:
       type: object
       description: |
-        A department and its place in the organisation's tree, from the top-level
-        department down to this one. Absent when no department applies.
+        A department with all of its sub-departments nested under `subDepartments`, to any
+        depth. The same shape is used by every department listing and by the `hierarchy` of
+        a join or department membership request.
       properties:
         id:
           type: string
           format: uuid
+          example: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+        name:
+          type: string
+          example: Engineering
+        path:
+          type: string
+          description: |
+            The department's ltree path as stored: each level's name lowercased with
+            non-alphanumerics replaced by `_`, joined with `.`.
+          example: google.engineering
+        level:
+          type: integer
+          minimum: 1
+          description: Depth in the tree; top-level departments are 1.
+          example: 2
+        createdAt:
+          type: string
+          format: date-time
+          example: '2026-11-20T09:30:12.418503'
+        adminCount:
+          type: integer
+          minimum: 0
+          description: Number of dept_admins of this department.
+          example: 1
+        userCount:
+          type: integer
+          minimum: 0
+          description: |
+            Number of users who belong to this department directly, its dept_admins included.
+            Members of sub-departments are counted on the sub-department, not here.
+          example: 6
+        subDepartments:
+          type: array
+          description: The department's direct sub-departments, each nested the same way. Empty for a department without any.
+          items:
+            $ref: '#/components/schemas/DepartmentTreeNode'
+      required:
+        - id
+        - name
+        - path
+        - level
+        - createdAt
+        - adminCount
+        - userCount
+        - subDepartments
+    RequestDepartment:
+      type: object
+      description: |
+        The department a join or department membership request is for, with its place in
+        the organisation's tree. Absent when the request names no department.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
         name:
           type: string
           example: Data Services
         path:
           type: string
-          description: |
-            The department's ltree path as stored: each level's name lowercased with
-            non-alphanumerics replaced by `_`, joined with `.`. Use `hierarchy` for
-            display names.
           example: google.engineering.platform.data_services
         hierarchy:
-          type: array
-          description: Departments from the top-level one down to this one (inclusive).
-          items:
-            type: object
-            properties:
-              id:
-                type: string
-                format: uuid
-              name:
-                type: string
-          example:
-            - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
-              name: Google
-            - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
-              name: Engineering
-            - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
-              name: Platform
-            - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
-              name: Data Services
+          allOf:
+            - $ref: '#/components/schemas/DepartmentTreeNode'
+          description: |
+            The chain from the top-level department down to the requested one, nested: the
+            top-level department, whose `subDepartments` hold only the next department on the
+            way down, and so on to the requested department, whose own sub-departments are all
+            listed.
+      required:
+        - id
+        - name
+        - path
+        - hierarchy
     OrgJoinRequestItem:
       type: object
       description: |
@@ -26351,7 +26813,7 @@ components:
             Free-form details the UI sent as `additionalInfo` with the request (for example a
             `purpose` for an Admin request), returned unchanged. Absent when none was sent.
         department:
-          $ref: '#/components/schemas/DepartmentRef'
+          $ref: '#/components/schemas/RequestDepartment'
         requested_at:
           type: string
           format: date-time
@@ -26360,6 +26822,75 @@ components:
           type: string
           format: date-time
           description: Timestamp when the request was processed; absent while pending
+    DepartmentOutlineNode:
+      type: object
+      description: |
+        A department with its sub-departments nested under `subDepartments`, without member
+        counts, as shown to every signed-in user.
+      properties:
+        id:
+          type: string
+          format: uuid
+          example: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+        name:
+          type: string
+          example: Engineering
+        path:
+          type: string
+          example: google.engineering
+        level:
+          type: integer
+          minimum: 1
+          example: 2
+        subDepartments:
+          type: array
+          items:
+            $ref: '#/components/schemas/DepartmentOutlineNode'
+      required:
+        - id
+        - name
+        - path
+        - level
+        - subDepartments
+    DepartmentRef:
+      type: object
+      description: |
+        A department and its place in the organisation's tree, from the top-level
+        department down to this one. Absent when no department applies.
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+          example: Data Services
+        path:
+          type: string
+          description: |
+            The department's ltree path as stored: each level's name lowercased with
+            non-alphanumerics replaced by `_`, joined with `.`. Use `hierarchy` for
+            display names.
+          example: google.engineering.platform.data_services
+        hierarchy:
+          type: array
+          description: Departments from the top-level one down to this one (inclusive).
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+                format: uuid
+              name:
+                type: string
+          example:
+            - id: 1c0e7d5a-3f1b-4a2e-9d8c-7b6a5f4e3d2c
+              name: Google
+            - id: 2d1f8e6b-4a2c-4b3f-8e9d-8c7b6a5f4e3d
+              name: Engineering
+            - id: 3e2a9f7c-5b3d-4c4a-9f0e-9d8c7b6a5f4e
+              name: Platform
+            - id: 4f3b0a8d-6c4e-4d5b-8a1f-0e9d8c7b6a5f
+              name: Data Services
     OrgUserItem:
       type: object
       description: A member of an organisation as returned by the user list endpoints. Keys are snake_case.
@@ -26513,9 +27044,46 @@ components:
         - path
         - createdAt
         - updatedAt
-    OrganizationHierarchyDefinitionRequestListItem:
+    DepartmentDeletionResult:
       type: object
-      description: A department request as returned by the list endpoints. Keys are snake_case.
+      properties:
+        deletedDepartmentIds:
+          type: array
+          description: The deleted department and all of its sub-departments.
+          items:
+            type: string
+            format: uuid
+        rejectedJoinRequests:
+          type: integer
+          minimum: 0
+          description: Pending organisation join requests for any of them, now rejected.
+        rejectedProviderRequests:
+          type: integer
+          minimum: 0
+          description: Pending provider-role requests for any of them, now rejected.
+      required:
+        - deletedDepartmentIds
+        - rejectedJoinRequests
+        - rejectedProviderRequests
+    DepartmentMemberDetails:
+      type: object
+      description: |
+        The user the request or assignment is for. Absent if their details could not be looked up.
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        first_name:
+          type: string
+        last_name:
+          type: string
+        email:
+          type: string
+    DepartmentMembershipRequest:
+      type: object
+      description: An existing member's request to join a department as member or dept_admin.
       properties:
         id:
           type: string
@@ -26523,102 +27091,41 @@ components:
         organization_id:
           type: string
           format: uuid
-        parent_node_id:
+        user_id:
           type: string
           format: uuid
-          description: Existing department the departments are added under; absent for top-level departments.
-        parentDepartment:
-          allOf:
-            - $ref: '#/components/schemas/DepartmentRef'
-          description: The department in `parent_node_id`, with its path.
-        proposed_hierarchy:
+          description: UUID of the requesting member
+        requested_node_id:
+          type: string
+          format: uuid
+          description: The department asked for
+        requested_role:
+          type: string
+          enum:
+            - member
+            - dept_admin
+        additional_info:
           type: object
-          properties:
-            departments:
-              type: array
-              items:
-                $ref: '#/components/schemas/ProposedDepartment'
+          additionalProperties: true
+          description: Optional, UI-owned details sent with the request
         status:
           type: string
           enum:
             - pending
             - granted
             - rejected
-        remarks:
-          type: string
         created_at:
           type: string
           format: date-time
         updated_at:
           type: string
           format: date-time
-    OrganizationHierarchyDefinitionRequest:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        organizationId:
-          type: string
-          format: uuid
-        parentNodeId:
-          type: string
-          format: uuid
-          nullable: true
-          description: Existing department the departments are added under; null for top-level departments.
-        parentDepartment:
+        user:
+          $ref: '#/components/schemas/DepartmentMemberDetails'
+        department:
           allOf:
-            - $ref: '#/components/schemas/DepartmentRef'
-          description: The department in `parentNodeId`, with its path. Absent for top-level additions.
-        departments:
-          type: array
-          description: The proposed departments, each with nested `subDepartments`.
-          items:
-            $ref: '#/components/schemas/ProposedDepartment'
-        status:
-          type: string
-          enum:
-            - pending
-            - granted
-            - rejected
-        remarks:
-          type: string
-          nullable: true
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-    DeptAdminRequest:
-      type: object
-      properties:
-        id:
-          type: string
-          format: uuid
-        organizationId:
-          type: string
-          format: uuid
-        userId:
-          type: string
-          format: uuid
-          description: UUID of the member requesting to become dept_admin
-        departmentId:
-          type: string
-          format: uuid
-          description: The requester's own department (what they're requesting to administer)
-        status:
-          type: string
-          enum:
-            - pending
-            - granted
-            - rejected
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
+            - $ref: '#/components/schemas/RequestDepartment'
+          description: The requested department, with its nested hierarchy.
     ShareUser:
       type: object
       description: A user resolved from Keycloak. Name/email fields are null if the lookup fails.
@@ -26679,6 +27186,18 @@ components:
               type: string
               format: uuid
               nullable: true
+            itemStatus:
+              type: string
+              nullable: true
+              example: VERIFIED
+            publishStatus:
+              type: string
+              nullable: true
+              example: ACTIVE
+            dataUploadStatus:
+              type: boolean
+              nullable: true
+              example: true
         visibilityType:
           type: string
           enum:
@@ -26744,6 +27263,9 @@ components:
               organization: Provider Org
               hierarchyNodeId: 5b7a1e2c-0d4f-4a7e-9a61-2b3c4d5e6f70
               ownerId: 2f945b8d-0cc8-4c5d-9a3e-53fa88e6e9b2
+              itemStatus: VERIFIED
+              publishStatus: ACTIVE
+              dataUploadStatus: true
             visibilityType: USER
             user:
               id: c43dfe14-5f4f-4b77-90e1-f9945574d226

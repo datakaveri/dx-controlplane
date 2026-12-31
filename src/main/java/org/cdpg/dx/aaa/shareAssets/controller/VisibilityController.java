@@ -37,6 +37,7 @@ import org.cdpg.dx.apiserver.ApiController;
 import org.cdpg.dx.auth.authorization.handler.AuthorizationHandler;
 import org.cdpg.dx.auth.model.Scopes;
 import org.cdpg.dx.common.URNGenerator;
+import org.cdpg.dx.common.exception.DxBadRequestException;
 import org.cdpg.dx.common.exception.DxForbiddenException;
 import org.cdpg.dx.common.model.DxUser;
 import org.cdpg.dx.common.request.PaginatedRequest;
@@ -54,9 +55,21 @@ public class VisibilityController implements ApiController {
   private static final Map<String, String> API_TO_DB_MAP =
       Map.of("createdAt", DB_CREATED_AT, "updatedAt", DB_UPDATED_AT);
 
+  /**
+   * {@code ?itemActive=true|false}: only shares of items that are (or are not) active in the
+   * catalogue. It is not a share-table column: it is listed with the filters only so that
+   * PaginationRequestBuilder's unknown-param check accepts it, and is taken back out of the built
+   * request before the query (see {@link #withoutItemActiveFilter}).
+   */
+  private static final String ITEM_ACTIVE_PARAM = "itemActive";
+
   /** Query filters common to every share listing. */
   private static final Map<String, String> SHARE_FILTERS =
-      Map.of("status", DB_STATUS, "shareType", DB_SHARE_TYPE, "itemId", DB_ITEM_ID);
+      Map.of(
+          "status", DB_STATUS,
+          "shareType", DB_SHARE_TYPE,
+          "itemId", DB_ITEM_ID,
+          ITEM_ACTIVE_PARAM, ITEM_ACTIVE_PARAM);
 
   /** Org / dept listings can also be narrowed to one provider's shares. */
   private static final Map<String, String> ORG_SHARE_FILTERS = withProviderFilter(SHARE_FILTERS);
@@ -205,7 +218,9 @@ public class VisibilityController implements ApiController {
       RoutingContext ctx, Map<String, String> allowedFilters, Map<String, Object> scopeFilters) {
 
     PaginatedRequest request;
+    Boolean itemActive;
     try {
+      itemActive = itemActiveParam(ctx);
       request =
           PaginationRequestBuilder.from(ctx)
               .allowedFiltersDbMap(allowedFilters)
@@ -216,6 +231,7 @@ public class VisibilityController implements ApiController {
               .defaultSort(DB_UPDATED_AT, "desc")
               .allowedSortFields(API_TO_DB_MAP.keySet())
               .build();
+      request = withoutItemActiveFilter(request);
     } catch (RuntimeException e) {
       ctx.fail(e);
       return;
@@ -224,7 +240,7 @@ public class VisibilityController implements ApiController {
     LOGGER.debug("PaginatedRequest for share listing: {}", request);
 
     visibilityService
-        .listShares(request)
+        .listShares(request, itemActive)
         .onSuccess(
             page ->
                 ResponseBuilder.sendSuccess(
@@ -237,6 +253,35 @@ public class VisibilityController implements ApiController {
               LOGGER.error("Failed listing shares: {}", err.getMessage(), err);
               ctx.fail(err);
             });
+  }
+
+  /** {@code ?itemActive=}: true, false, or null when not given. */
+  private static Boolean itemActiveParam(RoutingContext ctx) {
+    String raw = ctx.queryParams().get(ITEM_ACTIVE_PARAM);
+    if (raw == null || raw.isBlank()) {
+      return null;
+    }
+    return switch (raw.trim().toLowerCase()) {
+      case "true" -> Boolean.TRUE;
+      case "false" -> Boolean.FALSE;
+      default -> throw new DxBadRequestException("itemActive must be true or false");
+    };
+  }
+
+  /** The request without the {@link #ITEM_ACTIVE_PARAM} pseudo-filter. */
+  private static PaginatedRequest withoutItemActiveFilter(PaginatedRequest request) {
+    if (!request.filters().containsKey(ITEM_ACTIVE_PARAM)) {
+      return request;
+    }
+    Map<String, Object> filters = new HashMap<>(request.filters());
+    filters.remove(ITEM_ACTIVE_PARAM);
+    return new PaginatedRequest(
+        request.page(),
+        request.size(),
+        filters,
+        request.temporalRequests(),
+        request.orderByList(),
+        request.fuzzyFilters());
   }
 
   private void getSharedAssetsWithMeHandler(RoutingContext ctx) {

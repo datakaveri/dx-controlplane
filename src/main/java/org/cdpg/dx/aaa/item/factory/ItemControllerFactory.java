@@ -20,6 +20,7 @@ import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
 import org.cdpg.dx.aaa.organization.dao.impl.OrganizationDAOImpl;
 import org.cdpg.dx.aaa.organization.dao.impl.OrganizationHierarchyNodeDAOImpl;
 import org.cdpg.dx.aaa.organization.dao.impl.OrganizationUserDAOImpl;
+import org.cdpg.dx.aaa.organization.dao.impl.OrganizationUserDepartmentDAOImpl;
 import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationHierarchyServiceImpl;
 import org.cdpg.dx.acl.accessRequest.dao.AccessRequestDao;
@@ -123,6 +124,7 @@ public class ItemControllerFactory {
         accessRequestDao,
         apdURL,
         organizationUserDAO,
+        new OrganizationUserDepartmentDAOImpl(pgService),
         organizationHierarchyService,
         new AssetDeletionCleanupService(pgService));
   }

@@ -27,6 +27,8 @@ import org.cdpg.dx.acl.accessRequest.dao.model.AccessRequestSummary;
 import org.cdpg.dx.acl.accessRequest.dao.model.Status;
 import org.cdpg.dx.acl.accessRequest.service.impl.AccessRequestServiceImpl;
 import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
+import org.cdpg.dx.aaa.organization.dao.OrganizationUserDepartmentDAO;
+import org.cdpg.dx.aaa.organization.service.DeptAdminScopeResolver;
 import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
 import org.cdpg.dx.acl.policy.dao.PolicyDao;
 import org.cdpg.dx.acl.policy.service.model.CreatePolicyRequest;
@@ -37,6 +39,7 @@ import org.cdpg.dx.common.exception.DxForbiddenNoAccessException;
 import org.cdpg.dx.common.exception.DxNotFoundException;
 import org.cdpg.dx.common.exception.DxValidationException;
 import org.cdpg.dx.common.model.DxUser;
+import org.mockito.ArgumentCaptor;
 import org.cdpg.dx.common.model.RequestType;
 import org.cdpg.dx.common.request.PaginatedRequest;
 import org.cdpg.dx.common.util.PaginationInfo;
@@ -59,6 +62,7 @@ class AccessRequestServiceTest {
   @Mock private KeycloakUserService keycloakUserService;
   @Mock private OrganizationUserDAO organizationUserDAO;
   @Mock private OrganizationHierarchyService organizationHierarchyService;
+  @Mock private OrganizationUserDepartmentDAO userDepartmentDAO;
 
   private AccessRequestServiceImpl accessRequestService;
 
@@ -76,7 +80,8 @@ class AccessRequestServiceTest {
     accessRequestService =
         new AccessRequestServiceImpl(
             keycloakUserService, itemService, accessRequestDao, policyDao, accessRuleDao,
-            organizationUserDAO, organizationHierarchyService);
+            new DeptAdminScopeResolver(
+                organizationUserDAO, userDepartmentDAO, organizationHierarchyService));
   }
 
   private DxUser createConsumerUser(UUID sub) {
@@ -225,6 +230,17 @@ class AccessRequestServiceTest {
                             assertThat(result.getStatus()).isEqualTo(Status.PENDING);
                             verify(keycloakUserService).getUserById(consumerId);
                             verify(accessRequestDao).create(any(AccessRequestDto.class));
+
+                            // Item must be fetched as the consumer, with shared access, so
+                            // PRIVATE items shared with the user / their org are visible.
+                            ArgumentCaptor<GetItemRequest> itemReq =
+                                ArgumentCaptor.forClass(GetItemRequest.class);
+                            verify(itemService).getItem(itemReq.capture());
+                            assertThat(itemReq.getValue().getSubId())
+                                .isEqualTo(consumerId.toString());
+                            assertThat(itemReq.getValue().getOrganizationId())
+                                .isEqualTo(fullUser.organisationId());
+                            assertThat(itemReq.getValue().isIncludeSharedAccess()).isTrue();
                             ctx.completeNow();
                           })));
     }
@@ -291,10 +307,11 @@ class AccessRequestServiceTest {
       AccessRequestDto pendingRequest = createPendingAccessRequest();
       when(accessRequestDao.get(requestId)).thenReturn(Future.succeededFuture(pendingRequest));
 
-      // Mock item service for constraint validation
-      ResponseModel itemResponse = createMockItemResponseModel(itemId, providerId);
-      when(itemService.getItem(any(GetItemRequest.class)))
-          .thenReturn(Future.succeededFuture(itemResponse));
+      // Mock item service for constraint validation (trusted read; caller already authorised)
+      JsonObject itemSource =
+          createMockItemResponseModel(itemId, providerId).getElasticsearchResponses().getFirst();
+      when(itemService.getItemSource(itemId.toString()))
+          .thenReturn(Future.succeededFuture(itemSource));
 
       // Mock conflict check: no existing active policy for the consumer/item
       when(policyDao.getMatchingPolicies(itemId, consumerId.toString()))

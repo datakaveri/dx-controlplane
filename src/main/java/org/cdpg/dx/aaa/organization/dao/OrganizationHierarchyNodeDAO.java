@@ -3,6 +3,7 @@ package org.cdpg.dx.aaa.organization.dao;
 import io.vertx.core.Future;
 import java.util.List;
 import java.util.UUID;
+import org.cdpg.dx.aaa.organization.models.DepartmentDeletion;
 import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
 import org.cdpg.dx.database.postgres.base.dao.BaseDAO;
 
@@ -18,6 +19,14 @@ public interface OrganizationHierarchyNodeDAO extends BaseDAO<OrganizationHierar
   Future<List<OrganizationHierarchyNode>> getChildren(UUID organizationId, UUID parentId);
 
   Future<List<OrganizationHierarchyNode>> getDescendants(UUID organizationId, String path);
+
+  /**
+   * Deletes the department and all of its sub-departments in one statement, only if no user
+   * belongs to any of them (checked under a lock on the departments, so no membership can be
+   * added meanwhile). Pending organisation join and provider-role requests for any of them are
+   * rejected in the same statement; department membership requests go with the departments.
+   */
+  Future<DepartmentDeletion> deleteSubtreeIfUnused(UUID organizationId, UUID nodeId);
 
   /** Whether the organization has any hierarchy node, i.e. a defined department tree. */
   Future<Boolean> existsByOrganizationId(UUID organizationId);

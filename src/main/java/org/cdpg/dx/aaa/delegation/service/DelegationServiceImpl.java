@@ -689,7 +689,7 @@ public class DelegationServiceImpl implements DelegationService {
 
     DelegationScopeConstraint delegationScopeConstraint = DelegationScopeConstraint.fromJson(dbRow);
 
-    return scopeConstraintDAO.create(delegationScopeConstraint).mapEmpty();
+    return scopeConstraintDAO.createOrRenewExpired(delegationScopeConstraint).mapEmpty();
   }
 
   private Future<Void> createScopes(UUID delegationId, String role, LocalDateTime expiry) {

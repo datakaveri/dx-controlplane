@@ -14,10 +14,8 @@ import org.cdpg.dx.aaa.credit.models.ComputeRole;
 import org.cdpg.dx.aaa.credit.models.Status;
 import org.cdpg.dx.aaa.credit.service.CreditService;
 import org.cdpg.dx.aaa.organization.models.OrganizationCreateRequest;
-import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyDefinitionRequest;
 import org.cdpg.dx.aaa.organization.models.OrganizationJoinRequest;
 import org.cdpg.dx.aaa.organization.models.OrganizationUser;
-import org.cdpg.dx.aaa.organization.models.ProposedDepartmentNode;
 import org.cdpg.dx.aaa.organization.models.ProviderRoleRequest;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.aaa.organization.util.DepartmentPaths;
@@ -93,55 +91,6 @@ public class EmailComposer {
         .variable("SENDER_NAME", senderName)
         .variable("DETAILS_MESSAGE", detailsMessage())
         .send();
-  }
-
-  /**
-   * Tells cos_admin that an org_admin proposed departments (an organisation's first departments,
-   * or more added later) and what they are.
-   */
-  public Future<Void> sendEmailForDepartmentRequest(
-      OrganizationHierarchyDefinitionRequest request, User user) {
-    String subject = "Department Request" + envSuffixTag();
-    UUID orgId = request.organizationId();
-
-    Future<String> orgName =
-        organizationService
-            .getOrganizationById(orgId)
-            .map(org -> org == null ? orgId.toString() : org.orgName())
-            .otherwise(orgId.toString());
-
-    return orgName.compose(
-        name ->
-            departmentLabel(orgId, request.parentNodeId())
-                .compose(
-                    parentLabel -> {
-                      Map<String, String> rows = new LinkedHashMap<>();
-                      rows.put("Organisation", name);
-                      rows.put(
-                          "Add under",
-                          request.parentNodeId() == null
-                              ? "Top level of the organisation"
-                              : parentLabel == null ? "An existing department" : parentLabel);
-                      String details =
-                          detailsHtml(rows) + departmentTreeHtml(request.departments());
-
-                      return newEmail()
-                          .template("templates/request-department-change.html")
-                          .to(cosAdminEmailId)
-                          .subject(subject)
-                          .variable("ADMIN_FIRST_NAME", "Admin")
-                          .variable("ADMIN_LAST_NAME", "")
-                          .variable("USER_FIRST_NAME", escapeHtml(principalName(user)))
-                          .variable(
-                              "USER_EMAIL_ID",
-                              escapeHtml(user.principal().getString("email", "")))
-                          .variable("ORGANIZATION_NAME", escapeHtml(name))
-                          .variable("REQUEST_DETAILS", details)
-                          .variable("ADMIN_PORTAL_URL", adminPortalUrl)
-                          .variable("SENDER_NAME", senderName)
-                          .variable("DETAILS_MESSAGE", detailsMessage())
-                          .send();
-                    }));
   }
 
   /**
@@ -1009,21 +958,6 @@ public class EmailComposer {
     }
     String spaced = key.replace('_', ' ').replaceAll("([a-z0-9])([A-Z])", "$1 $2").trim();
     return Character.toUpperCase(spaced.charAt(0)) + spaced.substring(1).toLowerCase();
-  }
-
-  /** The proposed departments as a nested list, names HTML-escaped. */
-  static String departmentTreeHtml(List<ProposedDepartmentNode> departments) {
-    if (departments == null || departments.isEmpty()) {
-      return "";
-    }
-    StringBuilder html = new StringBuilder("<ul>");
-    for (ProposedDepartmentNode department : departments) {
-      html.append("<li>")
-          .append(escapeHtml(department.name()))
-          .append(departmentTreeHtml(department.subDepartments()))
-          .append("</li>");
-    }
-    return html.append("</ul>").toString();
   }
 
   static String escapeHtml(String value) {

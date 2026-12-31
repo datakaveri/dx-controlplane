@@ -17,6 +17,7 @@ import java.util.UUID;
 import org.cdpg.dx.aaa.item.service.AssetDeletionCleanupService.AssetReference;
 import org.cdpg.dx.database.postgres.models.DeleteQuery;
 import org.cdpg.dx.database.postgres.models.QueryResult;
+import org.cdpg.dx.database.postgres.models.UpdateQuery;
 import org.cdpg.dx.database.postgres.service.PostgresService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -41,6 +42,32 @@ class AssetDeletionCleanupServiceTest {
               ((Handler<Long>) inv.getArgument(1)).handle(0L);
               return 0L;
             });
+    when(postgresService.update(any())).thenReturn(Future.succeededFuture(new QueryResult()));
+  }
+
+  @Test
+  void marksActiveSharesOfDeletedAssetDeleted() {
+    when(postgresService.delete(any())).thenReturn(Future.succeededFuture(new QueryResult()));
+
+    Future<Void> result =
+        new AssetDeletionCleanupService(postgresService).cleanupAsync(vertx, ASSET_ID);
+
+    assertThat(result.succeeded()).isTrue();
+    ArgumentCaptor<UpdateQuery> captor = ArgumentCaptor.forClass(UpdateQuery.class);
+    verify(postgresService).update(captor.capture());
+    UpdateQuery query = captor.getValue();
+    assertThat(query.getTable()).isEqualTo("shared_asset_visibility");
+    assertThat(query.getColumns()).containsExactly("status", "updated_at");
+    assertThat(query.getValues().get(0)).isEqualTo("DELETED");
+    // Only the item's ACTIVE shares: already-revoked ones keep their revoke time.
+    assertThat(query.getCondition().toSQL()).contains("item_id").contains("status");
+    assertThat(query.getCondition().getQueryParams())
+        .containsExactly(ASSET_ID.toString(), "ACTIVE");
+    // Share rows are kept, never hard-deleted.
+    ArgumentCaptor<DeleteQuery> deletes = ArgumentCaptor.forClass(DeleteQuery.class);
+    verify(postgresService).delete(deletes.capture());
+    assertThat(deletes.getAllValues()).extracting(DeleteQuery::getTable)
+        .containsExactly("asset_request");
   }
 
   @Test

@@ -27,7 +27,7 @@ public interface OrganizationHierarchyService {
 
   /**
    * Whether the organization has a department tree. Every organization starts
-   * flat; it becomes hierarchical only once an approved tree has been applied.
+   * flat; it becomes hierarchical once its first departments are added.
    */
   Future<Boolean> hasHierarchy(UUID organizationId);
 
@@ -37,8 +37,8 @@ public interface OrganizationHierarchyService {
    * organization that currently has no hierarchy nodes at all, in one atomic
    * statement. The organization itself is the implicit top; there is no root
    * node. All ids are generated server-side. Rejects (fails the future)
-   * if the organization already has any existing hierarchy node -- the
-   * hierarchy is defined exactly once.
+   * if the organization already has any existing hierarchy node; use
+   * {@link #addDepartments} to extend a tree.
    */
   Future<List<OrganizationHierarchyNode>> bulkCreateTree(
       UUID organizationId, List<ProposedDepartmentNode> departments);
@@ -55,12 +55,11 @@ public interface OrganizationHierarchyService {
    * {@code parentNodeId}, or as top-level departments when it is null -- also how a flat
    * organisation gets its first departments. Names must not clash with existing departments at
    * the same place.
+   *
+   * <p>Additions only ever create new departments below their parent. Existing departments keep
+   * their parent, level and path, so a department cannot be inserted between two existing levels.
    */
   Future<List<OrganizationHierarchyNode>> addDepartments(
-      UUID organizationId, UUID parentNodeId, List<ProposedDepartmentNode> departments);
-
-  /** The checks of {@link #addDepartments} without writing anything. */
-  Future<Void> validateAddition(
       UUID organizationId, UUID parentNodeId, List<ProposedDepartmentNode> departments);
 
   /** Ids of {@code nodeId} and all of its descendants (inclusive of itself). */

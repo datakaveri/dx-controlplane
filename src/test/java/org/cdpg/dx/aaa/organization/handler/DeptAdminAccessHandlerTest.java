@@ -18,9 +18,13 @@ import java.util.List;
 import java.util.UUID;
 import java.util.stream.Stream;
 import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
+import org.cdpg.dx.aaa.organization.dao.OrganizationUserDepartmentDAO;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
+import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
 import org.cdpg.dx.aaa.organization.models.OrganizationUser;
+import org.cdpg.dx.aaa.organization.models.OrganizationUserDepartment;
 import org.cdpg.dx.aaa.organization.models.Role;
+import org.cdpg.dx.aaa.organization.service.DeptAdminScopeResolver;
 import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
 import org.cdpg.dx.auth.model.Scopes;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,6 +39,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 class DeptAdminAccessHandlerTest {
 
   @Mock private OrganizationUserDAO organizationUserDAO;
+  @Mock private OrganizationUserDepartmentDAO userDepartmentDAO;
   @Mock private OrganizationHierarchyService hierarchyService;
   @Mock private RoutingContext ctx;
   @Mock private Handler<RoutingContext> scopeCheck;
@@ -45,10 +50,14 @@ class DeptAdminAccessHandlerTest {
   private final UUID userId = UUID.randomUUID();
   private final UUID adminNode = UUID.randomUUID();
   private final UUID childNode = UUID.randomUUID();
+  private final UUID secondNode = UUID.randomUUID();
 
   @BeforeEach
   void setUp() {
-    guard = new DeptAdminAccessHandler(organizationUserDAO, hierarchyService);
+    guard =
+        new DeptAdminAccessHandler(
+            new DeptAdminScopeResolver(organizationUserDAO, userDepartmentDAO, hierarchyService),
+            hierarchyService);
   }
 
   private JsonObject principal;
@@ -62,10 +71,30 @@ class DeptAdminAccessHandlerTest {
     when(ctx.user()).thenReturn(User.create(principal));
   }
 
-  private OrganizationUser member(Role role, UUID adminOfNodeId) {
+  private OrganizationUser member(Role role) {
     return new OrganizationUser(
-        UUID.randomUUID(), orgId, userId, "name", role, "title", "emp", null, "a@b.c",
-        adminNode, adminOfNodeId, null, null);
+        UUID.randomUUID(), orgId, userId, "name", role, "title", "emp", null, "a@b.c", null, null);
+  }
+
+  private void givenAdministers(UUID... nodes) {
+    when(userDepartmentDAO.getByUser(orgId, userId))
+        .thenReturn(
+            Future.succeededFuture(
+                java.util.Arrays.stream(nodes)
+                    .map(
+                        n ->
+                            new OrganizationUserDepartment(
+                                UUID.randomUUID(), orgId, userId, n, Role.DEPT_ADMIN, null, null))
+                    .toList()));
+    when(hierarchyService.getOrganizationNodes(orgId))
+        .thenReturn(
+            Future.succeededFuture(
+                List.of(
+                    new OrganizationHierarchyNode(adminNode, orgId, null, "a", 1, "a", null, null),
+                    new OrganizationHierarchyNode(
+                        childNode, orgId, adminNode, "c", 2, "a.c", null, null),
+                    new OrganizationHierarchyNode(
+                        secondNode, orgId, null, "s", 1, "s", null, null))));
   }
 
   @Test
@@ -73,9 +102,8 @@ class DeptAdminAccessHandlerTest {
   void deptAdminGrantedScopes() {
     givenPrincipal(new JsonObject().put("organisation_id", orgId.toString()));
     when(organizationUserDAO.getByOrganizationIdAndUserId(orgId, userId))
-        .thenReturn(Future.succeededFuture(member(Role.DEPT_ADMIN, adminNode)));
-    when(hierarchyService.getDescendantNodeIds(orgId, adminNode))
-        .thenReturn(Future.succeededFuture(List.of(adminNode, childNode)));
+        .thenReturn(Future.succeededFuture(member(Role.DEPT_ADMIN)));
+    givenAdministers(adminNode);
 
     guard.withDeptScopes(scopeCheck).handle(ctx);
 
@@ -96,7 +124,7 @@ class DeptAdminAccessHandlerTest {
   void memberNotGranted() {
     givenPrincipal(new JsonObject().put("organisation_id", orgId.toString()));
     when(organizationUserDAO.getByOrganizationIdAndUserId(orgId, userId))
-        .thenReturn(Future.succeededFuture(member(Role.USER, null)));
+        .thenReturn(Future.succeededFuture(member(Role.USER)));
 
     guard.withDeptScopes(scopeCheck).handle(ctx);
 
@@ -110,7 +138,7 @@ class DeptAdminAccessHandlerTest {
   void orgAdminNotGranted() {
     givenPrincipal(new JsonObject().put("organisation_id", orgId.toString()));
     when(organizationUserDAO.getByOrganizationIdAndUserId(orgId, userId))
-        .thenReturn(Future.succeededFuture(member(Role.ADMIN, null)));
+        .thenReturn(Future.succeededFuture(member(Role.ADMIN)));
 
     guard.withDeptScopes(scopeCheck).handle(ctx);
 
@@ -126,7 +154,7 @@ class DeptAdminAccessHandlerTest {
     guard.withDeptScopes(scopeCheck).handle(ctx);
 
     verify(scopeCheck).handle(ctx);
-    verifyNoInteractions(organizationUserDAO, hierarchyService);
+    verifyNoInteractions(organizationUserDAO, userDepartmentDAO, hierarchyService);
   }
 
   @Test
@@ -140,7 +168,7 @@ class DeptAdminAccessHandlerTest {
     guard.withDeptScopes(scopeCheck).handle(ctx);
 
     verify(scopeCheck).handle(ctx);
-    verifyNoInteractions(organizationUserDAO, hierarchyService);
+    verifyNoInteractions(organizationUserDAO, userDepartmentDAO, hierarchyService);
     assertThat(principal.getJsonArray("scopes").getList()).containsExactly("data-access");
   }
 
@@ -159,17 +187,39 @@ class DeptAdminAccessHandlerTest {
   }
 
   @Test
-  @DisplayName("strict coverage excludes the administered department itself")
-  void strictCoverageExcludesOwnDepartment() {
-    DeptAdminScope scope =
-        new DeptAdminScope(orgId, userId, adminNode, List.of(adminNode, childNode));
+  @DisplayName("a dept_admin of several departments gets the union of their subtrees")
+  void severalDepartmentsPublishUnion() {
+    givenPrincipal(new JsonObject().put("organisation_id", orgId.toString()));
+    when(organizationUserDAO.getByOrganizationIdAndUserId(orgId, userId))
+        .thenReturn(Future.succeededFuture(member(Role.DEPT_ADMIN)));
+    givenAdministers(adminNode, secondNode);
 
-    assertThat(scope.covers(adminNode)).isTrue();
-    assertThat(scope.covers(childNode)).isTrue();
-    assertThat(scope.covers(UUID.randomUUID())).isFalse();
-    assertThat(scope.covers(null)).isFalse();
-    assertThat(scope.coversStrictly(adminNode)).isFalse();
-    assertThat(scope.coversStrictly(childNode)).isTrue();
-    assertThat(scope.strictNodeIdStrings()).containsExactly(childNode.toString());
+    guard.withDeptScopes(scopeCheck).handle(ctx);
+
+    ArgumentCaptor<DeptAdminScope> scope = ArgumentCaptor.forClass(DeptAdminScope.class);
+    verify(ctx).put(eq(DeptAdminAccessHandler.DEPT_ADMIN_SCOPE_KEY), scope.capture());
+    assertThat(scope.getValue().adminOfNodeIds()).containsExactlyInAnyOrder(adminNode, secondNode);
+    assertThat(scope.getValue().nodeIds())
+        .containsExactlyInAnyOrder(adminNode, childNode, secondNode);
+  }
+
+  @Test
+  @DisplayName("a member who belongs to departments but administers none is not granted")
+  void plainDepartmentMemberNotGranted() {
+    givenPrincipal(new JsonObject().put("organisation_id", orgId.toString()));
+    // organization_users.role says dept_admin, but no admin row survives (e.g. a deleted department).
+    when(organizationUserDAO.getByOrganizationIdAndUserId(orgId, userId))
+        .thenReturn(Future.succeededFuture(member(Role.DEPT_ADMIN)));
+    when(userDepartmentDAO.getByUser(orgId, userId))
+        .thenReturn(
+            Future.succeededFuture(
+                List.of(
+                    new OrganizationUserDepartment(
+                        UUID.randomUUID(), orgId, userId, adminNode, Role.USER, null, null))));
+
+    guard.withDeptScopes(scopeCheck).handle(ctx);
+
+    verify(scopeCheck).handle(ctx);
+    verify(ctx, never()).put(any(), any());
   }
 }

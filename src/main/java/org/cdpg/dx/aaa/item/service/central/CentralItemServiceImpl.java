@@ -1015,4 +1015,12 @@ public class CentralItemServiceImpl implements ItemService {
         .mapEmpty();
   }
 
+  @Override
+  public Future<Integer> countItemsInDepartments(String organizationId, List<String> departmentIds) {
+    if (departmentIds == null || departmentIds.isEmpty()) {
+      return Future.succeededFuture(0);
+    }
+    return centralElasticsearchService.count(
+        docIndex, queryDecoder.getItemsInDepartmentsQuery(organizationId, departmentIds));
+  }
 }

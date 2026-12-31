@@ -3,10 +3,12 @@ package org.cdpg.dx.aaa.organization.dao.impl;
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonArray;
 import io.vertx.core.json.JsonObject;
+import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 import org.cdpg.dx.aaa.organization.config.Constants;
 import org.cdpg.dx.aaa.organization.dao.OrganizationHierarchyNodeDAO;
+import org.cdpg.dx.aaa.organization.models.DepartmentDeletion;
 import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
 import org.cdpg.dx.database.postgres.base.dao.AbstractBaseDAO;
 import org.cdpg.dx.database.postgres.service.PostgresService;
@@ -194,6 +196,88 @@ public class OrganizationHierarchyNodeDAOImpl extends AbstractBaseDAO<Organizati
                 result.getRows().stream()
                     .map(row -> OrganizationHierarchyNode.fromJson((JsonObject) row))
                     .toList());
+  }
+
+  /**
+   * Data-modifying CTEs see the same snapshot, so every step is gated on the same {@code
+   * members} count. The subtree rows are locked FOR UPDATE, which blocks a concurrent membership
+   * insert into any of them (its foreign-key check takes KEY SHARE on the department) until this
+   * statement ends.
+   *
+   * <p>Join requests are rejected before their {@code requested_node_id} is set to NULL by the
+   * foreign key: a dept_admin request must name its department while pending (see V102).
+   */
+  static final String DELETE_SUBTREE_IF_UNUSED_SQL =
+      """
+          WITH target AS (
+              SELECT id, path
+              FROM organization_hierarchy_nodes
+              WHERE id = $2::uuid AND organization_id = $1::uuid
+          ),
+          subtree AS (
+              SELECT n.id
+              FROM organization_hierarchy_nodes n
+              JOIN target t ON n.path <@ t.path
+              WHERE n.organization_id = $1::uuid
+              FOR UPDATE OF n
+          ),
+          members AS (
+              SELECT count(DISTINCT user_id) AS member_count
+              FROM organization_user_departments
+              WHERE organization_id = $1::uuid
+                AND node_id IN (SELECT id FROM subtree)
+          ),
+          rejected_join_requests AS (
+              UPDATE organization_join_requests
+              SET status = 'rejected', processed_at = now()
+              WHERE organization_id = $1::uuid
+                AND status = 'pending'
+                AND requested_node_id IN (SELECT id FROM subtree)
+                AND (SELECT member_count FROM members) = 0
+              RETURNING id
+          ),
+          rejected_provider_requests AS (
+              UPDATE provider_requests
+              SET status = 'rejected', updated_at = now()
+              WHERE organization_id = $1::uuid
+                AND status = 'pending'
+                AND requested_node_id IN (SELECT id FROM subtree)
+                AND (SELECT member_count FROM members) = 0
+              RETURNING id
+          ),
+          deleted AS (
+              DELETE FROM organization_hierarchy_nodes
+              WHERE organization_id = $1::uuid
+                AND id IN (SELECT id FROM subtree)
+                AND (SELECT member_count FROM members) = 0
+              RETURNING id
+          )
+          SELECT (SELECT count(*) FROM target) AS found,
+                 (SELECT member_count FROM members) AS member_count,
+                 (SELECT coalesce(string_agg(id::text, ','), '') FROM deleted) AS deleted_ids,
+                 (SELECT count(*) FROM rejected_join_requests) AS rejected_join_requests,
+                 (SELECT count(*) FROM rejected_provider_requests) AS rejected_provider_requests
+          """;
+
+  @Override
+  public Future<DepartmentDeletion> deleteSubtreeIfUnused(UUID organizationId, UUID nodeId) {
+    JsonArray params = new JsonArray().add(str(organizationId)).add(str(nodeId));
+
+    return postgresService
+        .executeQuery(DELETE_SUBTREE_IF_UNUSED_SQL, params)
+        .map(
+            result -> {
+              JsonObject row = result.getRows().getJsonObject(0);
+              String deletedIds = row.getString("deleted_ids", "");
+              return new DepartmentDeletion(
+                  row.getNumber("found").intValue() > 0,
+                  row.getNumber("member_count").intValue(),
+                  deletedIds.isEmpty()
+                      ? List.of()
+                      : Arrays.stream(deletedIds.split(",")).map(UUID::fromString).toList(),
+                  row.getNumber("rejected_join_requests").intValue(),
+                  row.getNumber("rejected_provider_requests").intValue());
+            });
   }
 
   @Override

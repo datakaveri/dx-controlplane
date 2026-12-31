@@ -6,7 +6,9 @@ import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 import org.apache.logging.log4j.LogManager;
@@ -22,6 +24,7 @@ import org.cdpg.dx.database.postgres.models.QueryResult;
 import org.cdpg.dx.database.postgres.models.SelectQuery;
 import org.cdpg.dx.database.postgres.models.UpdateQuery;
 import org.cdpg.dx.database.postgres.service.PostgresService;
+import org.cdpg.dx.database.postgres.util.ConditionBuilder;
 
 public class VisibilityDaoImpl extends AbstractBaseDAO<VisibilityEntity> implements VisibilityDao {
 
@@ -91,6 +94,32 @@ public class VisibilityDaoImpl extends AbstractBaseDAO<VisibilityEntity> impleme
   @Override
   public Future<PaginatedResult<VisibilityEntity>> listShares(PaginatedRequest request) {
     return getAllWithFilters(request);
+  }
+
+  @Override
+  public Future<Set<String>> listSharedItemIds(PaginatedRequest request) {
+
+    SelectQuery query =
+        new SelectQuery()
+            .setTable(SHARE_TABLE)
+            .setColumns(List.of(DB_ITEM_ID))
+            .setCondition(
+                ConditionBuilder.fromFilters(
+                    request.filters(), request.temporalRequests(), request.fuzzyFilters()));
+
+    return postgresService
+        .select(query, false)
+        .map(
+            result -> {
+              Set<String> itemIds = new LinkedHashSet<>();
+              for (Object row : result.getRows()) {
+                String itemId = ((JsonObject) row).getString(DB_ITEM_ID);
+                if (itemId != null) {
+                  itemIds.add(itemId);
+                }
+              }
+              return itemIds;
+            });
   }
 
   @Override

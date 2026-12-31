@@ -80,31 +80,27 @@ public final class OperationIds {
   // operationId strings below (which must match the OpenAPI paths) use the
   // public "department" vocabulary.
   public static final String OP_GET_ORG_HIERARCHY_NODES = "get-auth-v2-organisation-hierarchy-departments";
+  public static final String OP_ADD_ORG_DEPARTMENTS = "post-auth-v2-organisation-hierarchy-departments";
   public static final String OP_GET_ORG_HIERARCHY_NODE = "get-auth-v2-organisation-hierarchy-department";
+  public static final String OP_DELETE_ORG_HIERARCHY_NODE = "delete-auth-v2-organisation-hierarchy-department";
   public static final String OP_GET_ORG_HIERARCHY_NODE_CHILDREN = "get-auth-v2-organisation-hierarchy-department-children";
   public static final String OP_GET_ORG_HIERARCHY_NODE_DESCENDANTS = "get-auth-v2-organisation-hierarchy-department-descendants";
 
   /* =====================================================
-   * Org Hierarchy – bulk definition request (cos_admin approval)
-   * ===================================================== */
-  public static final String OP_CREATE_ORG_HIERARCHY_DEFINITION_REQUEST =
-      "post-auth-v2-organisation-hierarchy-definition-requests";
-  public static final String OP_GET_ORG_HIERARCHY_DEFINITION_REQUESTS =
-      "get-auth-v2-organisation-hierarchy-definition-requests";
-  public static final String OP_GET_ORG_HIERARCHY_DEFINITION_REQUEST =
-      "get-auth-v2-organisation-hierarchy-definition-request";
-  public static final String OP_APPROVE_ORG_HIERARCHY_DEFINITION_REQUEST =
-      "put-auth-v2-organisation-hierarchy-definition-request";
-  public static final String OP_GET_ALL_ORG_HIERARCHY_DEFINITION_REQUESTS =
-      "get-auth-v2-admin-organisation-department-requests";
-
-  /* =====================================================
-   * Org Hierarchy – dept_admin assignment / self-request
+   * Department membership – dept_admin assignment, membership requests from
+   * existing members, removal from a department
    * ===================================================== */
   public static final String OP_ASSIGN_DEPT_ADMIN = "put-auth-v2-organisation-dept-admin";
-  public static final String OP_REQUEST_DEPT_ADMIN = "post-auth-v2-organisation-dept-admin-requests";
-  public static final String OP_APPROVE_DEPT_ADMIN_REQUEST =
-      "put-auth-v2-organisation-dept-admin-request";
+  public static final String OP_CREATE_DEPT_MEMBERSHIP_REQUEST =
+      "post-auth-v2-organisation-department-membership-requests";
+  public static final String OP_GET_DEPT_MEMBERSHIP_REQUESTS =
+      "get-auth-v2-organisation-department-membership-requests";
+  public static final String OP_GET_USER_DEPT_MEMBERSHIP_REQUESTS =
+      "get-auth-v2-user-department-membership-requests";
+  public static final String OP_UPDATE_DEPT_MEMBERSHIP_REQUEST =
+      "put-auth-v2-organisation-department-membership-request";
+  public static final String OP_REMOVE_ORG_USER_FROM_DEPARTMENT =
+      "delete-auth-v2-organisation-user-department";
 
 
   /* =====================================================

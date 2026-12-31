@@ -14,12 +14,9 @@ import io.vertx.ext.mail.MailMessage;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import org.cdpg.dx.aaa.organization.models.Organization;
-import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyDefinitionRequest;
 import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
 import org.cdpg.dx.aaa.organization.models.OrganizationJoinRequest;
 import org.cdpg.dx.aaa.organization.models.OrganizationUser;
-import org.cdpg.dx.aaa.organization.models.ProposedDepartmentNode;
 import org.cdpg.dx.aaa.organization.models.Role;
 import org.cdpg.dx.aaa.organization.service.OrganizationService;
 import org.cdpg.dx.aaa.user.service.UserService;
@@ -121,27 +118,6 @@ class EmailComposerApproverTest {
     composer.sendEmailForJoiningOrg(request, user);
 
     assertThat(sent(1).getFirst().getTo()).containsExactly("owner@example.com");
-  }
-
-  @Test
-  void departmentRequestTellsCosAdminWhatIsProposed() {
-    Organization org = mock(Organization.class);
-    when(org.orgName()).thenReturn("ABC & Co");
-    when(organizationService.getOrganizationById(orgId)).thenReturn(Future.succeededFuture(org));
-    OrganizationHierarchyDefinitionRequest request = new OrganizationHierarchyDefinitionRequest(
-        UUID.randomUUID(), orgId, platform,
-        List.of(new ProposedDepartmentNode("Data", List.of(new ProposedDepartmentNode("BI", null)))),
-        "pending", null, null, null);
-
-    composer.sendEmailForDepartmentRequest(request, user);
-
-    MailMessage mail = sent(1).getFirst();
-    assertThat(mail.getTo()).containsExactly("cos@example.com");
-    assertThat(mail.getHtml())
-        .contains("ABC &amp; Co")
-        .contains("Add under:</strong> Platform")
-        .contains("<ul><li>Data<ul><li>BI</li></ul></li></ul>")
-        .doesNotContain("${");
   }
 
   @Test

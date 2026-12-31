@@ -20,6 +20,7 @@ import org.cdpg.dx.aaa.organization.config.Constants;
 import org.cdpg.dx.aaa.organization.dao.OrganizationDAO;
 import org.cdpg.dx.aaa.organization.dao.OrganizationJoinRequestDAO;
 import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
+import org.cdpg.dx.aaa.organization.dao.OrganizationUserDepartmentDAO;
 import org.cdpg.dx.aaa.organization.models.*;
 import org.cdpg.dx.aaa.organization.service.OrganizationApprovalService;
 import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
@@ -40,6 +41,7 @@ public class OrganizationMembershipServiceImpl implements OrganizationMembership
 
   private final OrganizationJoinRequestDAO joinRequestDAO;
   private final OrganizationUserDAO orgUserDAO;
+  private final OrganizationUserDepartmentDAO userDepartmentDAO;
   private final OrganizationDAO orgDAO;
   private final KeycloakUserService keycloakUserService;
   private final ItemService itemService;
@@ -49,6 +51,7 @@ public class OrganizationMembershipServiceImpl implements OrganizationMembership
   public OrganizationMembershipServiceImpl(
       OrganizationJoinRequestDAO joinRequestDAO,
       OrganizationUserDAO orgUserDAO,
+      OrganizationUserDepartmentDAO userDepartmentDAO,
       OrganizationDAO orgDAO,
       KeycloakUserService keycloakUserService,
       ItemService itemService,
@@ -56,6 +59,7 @@ public class OrganizationMembershipServiceImpl implements OrganizationMembership
       OrganizationApprovalService organizationApprovalService) {
     this.joinRequestDAO = joinRequestDAO;
     this.orgUserDAO = orgUserDAO;
+    this.userDepartmentDAO = userDepartmentDAO;
     this.orgDAO = orgDAO;
     this.keycloakUserService = keycloakUserService;
     this.itemService = itemService;
@@ -98,8 +102,13 @@ public class OrganizationMembershipServiceImpl implements OrganizationMembership
               }
 
               if (requestedNodeId == null) {
-                return Future.failedFuture(
-                    new DxValidationException("Hierarchy node is required for this organization"));
+                // Joining the organisation without a department: an org-level member,
+                // approved by the org_admin only (no department, so no dept_admin covers it).
+                if (organizationJoinRequest.requestsDeptAdmin()) {
+                  return Future.failedFuture(
+                      new DxValidationException("dept_admin can only be requested for a department"));
+                }
+                return joinRequestDAO.create(organizationJoinRequest);
               }
 
               return hierarchyService
@@ -211,6 +220,16 @@ public class OrganizationMembershipServiceImpl implements OrganizationMembership
                         }
 
                         /*
+                         * No department chosen (an org-level member, or a request made
+                         * before the organisation had departments): only the org_admin
+                         * may decide it, and it has no approval-engine record.
+                         */
+                        if (joinRequest.requestedNodeId() == null) {
+                          return updateOrgLevelJoinRequest(
+                              organizationId, requestId, status, approverUserId);
+                        }
+
+                        /*
                          * Hierarchical organisation.
                          *
                          * The old direct status update is not allowed to bypass
@@ -248,6 +267,25 @@ public class OrganizationMembershipServiceImpl implements OrganizationMembership
                             new DxValidationException(
                                 "Only granted or rejected status is allowed"));
                       });
+            });
+  }
+
+  private Future<Boolean> updateOrgLevelJoinRequest(
+      UUID organizationId, UUID requestId, Status status, UUID approverUserId) {
+    if (status != Status.GRANTED && status != Status.REJECTED) {
+      return Future.failedFuture(
+          new DxValidationException("Only granted or rejected status is allowed"));
+    }
+    return orgUserDAO
+        .getByOrganizationIdAndUserId(organizationId, approverUserId)
+        .compose(
+            approver -> {
+              if (approver == null || approver.role() != Role.ADMIN) {
+                return Future.failedFuture(
+                    new DxForbiddenException(
+                        "Only the organisation admin can decide a request without a department"));
+              }
+              return updateJoinRequestStatus(requestId, status);
             });
   }
 
@@ -340,28 +378,37 @@ public class OrganizationMembershipServiceImpl implements OrganizationMembership
                         }
 
                         // Joining as dept_admin makes the user the admin of the
-                        // department they joined.
+                        // department they joined; without a department they are an
+                        // org-level member.
                         boolean deptAdmin = joinRequest.requestsDeptAdmin();
+                        UUID nodeId = joinRequest.requestedNodeId();
                         OrganizationUser organizationUser =
                             new OrganizationUser(
                                 null,
                                 orgId,
                                 userId,
                                 joinRequest.userName(),
-                                deptAdmin ? Role.DEPT_ADMIN : Role.USER,
+                                Role.USER,
                                 joinRequest.jobTitle(),
                                 joinRequest.empId(),
                                 null,
                                 joinRequest.officialEmail(),
-                                joinRequest.requestedNodeId(),
-                                deptAdmin ? joinRequest.requestedNodeId() : null,
                                 null,
                                 null);
 
                         return orgUserDAO
                             .create(organizationUser)
                             .compose(
-                                created ->
+                                created -> {
+                                  if (nodeId == null) {
+                                    return Future.succeededFuture();
+                                  }
+                                  return deptAdmin
+                                      ? userDepartmentDAO.makeDeptAdmin(orgId, userId, nodeId)
+                                      : userDepartmentDAO.addMember(orgId, userId, nodeId);
+                                })
+                            .compose(
+                                v ->
                                     // Call Keycloak to set organization details
                                     keycloakUserService
                                         .setOrganisationDetails(
@@ -499,28 +546,39 @@ public class OrganizationMembershipServiceImpl implements OrganizationMembership
   @Override
   public Future<Boolean> updateUserRole(UUID orgId, UUID userId, Role role) {
 
+    // Role.DEPT_ADMIN is per department and is granted via the dept-admin assignment / department
+    // request flows. Setting the member role here also revokes every department they administer
+    // (their memberships are kept); organization_users.role then follows via the V100 trigger.
+    if (role == Role.DEPT_ADMIN) {
+      return Future.failedFuture(
+          new DxValidationException("dept_admin is assigned per department"));
+    }
+
     Map<String, Object> conditionMap = Map.of(
       Constants.ORGANIZATION_ID, orgId.toString(),
       USER_ID, userId.toString()
     );
 
-
-    // Role.DEPT_ADMIN can only be granted via the dedicated dept-admin
-    // assignment flow (it must also set admin_of_node_id) -- any other role
-    // change through this generic path must not leave a stale administered
-    // department behind.
-    Map<String, Object> updateDataMap = new HashMap<>();
-    updateDataMap.put(Constants.ROLE, role.getRoleName());
-    if (role != Role.DEPT_ADMIN) {
-      updateDataMap.put(Constants.ADMIN_OF_NODE_ID, null);
-    }
-
-    return orgUserDAO.update(conditionMap, updateDataMap)
-      .compose(updated -> role == Role.DEPT_ADMIN
-        ? Future.succeededFuture(true)
-        : keycloakUserService.removeUserScopes(userId, Scopes.DEPT_ADMIN))
+    return orgUserDAO.update(conditionMap, Map.of(Constants.ROLE, role.getRoleName()))
+      .compose(updated -> role == Role.USER
+        ? revokeAllDeptAdmin(orgId, userId)
+        : Future.succeededFuture())
       .map(true)
       .recover(ServiceErrorHelper.mapNotFound("No matching user found in organization"));
+  }
+
+  private Future<Void> revokeAllDeptAdmin(UUID orgId, UUID userId) {
+    return userDepartmentDAO
+      .getByUser(orgId, userId)
+      .compose(memberships -> userDepartmentDAO.revokeDeptAdmin(
+        orgId,
+        userId,
+        memberships.stream()
+          .filter(OrganizationUserDepartment::isDeptAdmin)
+          .map(OrganizationUserDepartment::nodeId)
+          .toList()))
+      .compose(v -> keycloakUserService.removeUserScopes(userId, Scopes.DEPT_ADMIN))
+      .mapEmpty();
   }
 
   @Override
@@ -655,7 +713,7 @@ public class OrganizationMembershipServiceImpl implements OrganizationMembership
 
   @Override
   public Future<Boolean> deleteOrganizationJoinRequestById(UUID requestId) {
-    return orgDAO.get(requestId)
+    return joinRequestDAO.get(requestId)
       .compose(request -> {
         if (request == null) {
           return Future.failedFuture(

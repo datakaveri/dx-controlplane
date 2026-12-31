@@ -2,19 +2,21 @@ package org.cdpg.dx.aaa.organization.service;
 
 import io.vertx.core.Future;
 import io.vertx.core.json.JsonObject;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import org.cdpg.dx.aaa.item.service.ItemService;
 import org.cdpg.dx.aaa.organization.dao.OrganizationDAOFactory;
 import org.cdpg.dx.aaa.organization.models.*;
+import org.cdpg.dx.aaa.organization.service.impl.DepartmentServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.DeptAdminServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationApprovalPolicyImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationApprovalServiceImpl;
-import org.cdpg.dx.aaa.organization.service.impl.OrganizationHierarchyDefinitionServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationLifecycleServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.OrganizationMembershipServiceImpl;
 import org.cdpg.dx.aaa.organization.service.impl.ProviderRoleServiceImpl;
+import org.cdpg.dx.aaa.organization.util.DepartmentTree;
 import org.cdpg.dx.common.request.PaginatedRequest;
 import org.cdpg.dx.database.postgres.models.PaginatedResult;
 import org.cdpg.dx.keycloak.service.KeycloakUserService;
@@ -26,8 +28,8 @@ public class OrganizationServiceImpl implements OrganizationService {
   private final ProviderRoleService providerRole;
   private final OrganizationHierarchyService organizationHierarchyService;
   private final OrganizationApprovalService organizationApprovalService;
-  private final OrganizationHierarchyDefinitionService hierarchyDefinitionService;
   private final DeptAdminService deptAdminService;
+  private final DepartmentService departmentService;
 
   public OrganizationServiceImpl(
       OrganizationLifecycleService lifecycle,
@@ -39,8 +41,8 @@ public class OrganizationServiceImpl implements OrganizationService {
     this.providerRole = providerRole;
     this.organizationHierarchyService = organizationHierarchyService;
     this.organizationApprovalService = null;
-    this.hierarchyDefinitionService = null;
     this.deptAdminService = null;
+    this.departmentService = null;
   }
 
   public OrganizationServiceImpl(
@@ -58,12 +60,14 @@ public class OrganizationServiceImpl implements OrganizationService {
             factory.organizationApprovalDAO(),
             factory.organizationHierarchyNodeDAO(),
             factory.organizationUserDAO(),
+            factory.organizationUserDepartmentDAO(),
             new OrganizationApprovalPolicyImpl(),
             organizationHierarchyService);
     OrganizationMembershipServiceImpl membershipImpl =
         new OrganizationMembershipServiceImpl(
             factory.organizationJoinRequestDAO(),
             factory.organizationUserDAO(),
+            factory.organizationUserDepartmentDAO(),
             factory.organizationDAO(),
             keycloakUserService,
             itemService,
@@ -72,16 +76,12 @@ public class OrganizationServiceImpl implements OrganizationService {
     ProviderRoleServiceImpl providerRoleImpl = new ProviderRoleServiceImpl(
       factory.providerRoleRequestDAO(), factory.organizationUserDAO(), keycloakUserService,
       organizationHierarchyService, factory.organizationDAO(), organizationApprovalServiceImpl);
-    OrganizationHierarchyDefinitionServiceImpl hierarchyDefinitionServiceImpl =
-        new OrganizationHierarchyDefinitionServiceImpl(
-            factory.organizationHierarchyDefinitionRequestDAO(),
-            factory.organizationDAO(),
-            organizationHierarchyService);
     DeptAdminServiceImpl deptAdminServiceImpl =
         new DeptAdminServiceImpl(
             factory.organizationUserDAO(),
+            factory.organizationUserDepartmentDAO(),
             organizationHierarchyService,
-            factory.deptAdminRequestDAO(),
+            factory.membershipRequestDAO(),
             organizationApprovalServiceImpl,
             keycloakUserService);
 
@@ -89,8 +89,13 @@ public class OrganizationServiceImpl implements OrganizationService {
     this.membership = membershipImpl;
     this.providerRole = providerRoleImpl;
     this.organizationApprovalService = organizationApprovalServiceImpl;
-    this.hierarchyDefinitionService = hierarchyDefinitionServiceImpl;
     this.deptAdminService = deptAdminServiceImpl;
+    this.departmentService =
+        new DepartmentServiceImpl(
+            organizationHierarchyService,
+            factory.organizationHierarchyNodeDAO(),
+            factory.organizationUserDepartmentDAO(),
+            itemService);
   }
 
   // ============ Organization Lifecycle (create requests, CRUD on orgs) ============
@@ -346,6 +351,16 @@ public class OrganizationServiceImpl implements OrganizationService {
   }
 
   @Override
+  public Future<Map<UUID, DepartmentTree>> getDepartmentTrees(Collection<UUID> organizationIds) {
+    return departmentService.getDepartmentTrees(organizationIds);
+  }
+
+  @Override
+  public Future<DepartmentDeletion> deleteDepartment(UUID organizationId, UUID departmentId) {
+    return departmentService.deleteDepartment(organizationId, departmentId);
+  }
+
+  @Override
   public Future<List<OrganizationHierarchyNode>> getHierarchyNodes(UUID organizationId) {
 
     return organizationHierarchyService.getOrganizationNodes(organizationId);
@@ -396,58 +411,80 @@ public class OrganizationServiceImpl implements OrganizationService {
   }
 
   @Override
-  public Future<OrganizationHierarchyDefinitionRequest> createHierarchyDefinitionRequest(
+  public Future<List<OrganizationHierarchyNode>> addDepartments(
       UUID organizationId, UUID parentNodeId, List<ProposedDepartmentNode> departments) {
-    return hierarchyDefinitionService.createDefinitionRequest(
-        organizationId, parentNodeId, departments);
+    return organizationHierarchyService.addDepartments(organizationId, parentNodeId, departments);
   }
 
   @Override
-  public Future<PaginatedResult<OrganizationHierarchyDefinitionRequest>>
-      getHierarchyDefinitionRequests(PaginatedRequest request) {
-    return hierarchyDefinitionService.getDefinitionRequests(request);
-  }
-
-  @Override
-  public Future<OrganizationHierarchyDefinitionRequest> getHierarchyDefinitionRequestById(
-      UUID requestId) {
-    return hierarchyDefinitionService.getDefinitionRequestById(requestId);
-  }
-
-  @Override
-  public Future<List<OrganizationHierarchyDefinitionRequest>> getAllHierarchyDefinitionRequests(
-      UUID organizationId) {
-    return hierarchyDefinitionService.getAllDefinitionRequests(organizationId);
-  }
-
-  @Override
-  public Future<OrganizationHierarchyDefinitionRequest> updateHierarchyDefinitionRequestStatus(
-      UUID requestId, Status status, String remarks) {
-    return hierarchyDefinitionService.updateDefinitionRequestStatus(requestId, status, remarks);
-  }
-
-  @Override
-  public Future<OrganizationUser> assignDeptAdmin(
+  public Future<OrganizationUserDepartment> assignDeptAdmin(
       UUID organizationId, UUID assignerUserId, UUID targetUserId, UUID departmentNodeId) {
     return deptAdminService.assignDeptAdmin(
         organizationId, assignerUserId, targetUserId, departmentNodeId);
   }
 
   @Override
-  public Future<DeptAdminRequest> requestDeptAdmin(UUID organizationId, UUID requesterUserId) {
-    return deptAdminService.requestDeptAdmin(organizationId, requesterUserId);
+  public Future<DepartmentMembershipRequest> createMembershipRequest(
+      UUID organizationId,
+      UUID requesterUserId,
+      UUID departmentNodeId,
+      Role role,
+      JsonObject additionalInfo) {
+    return deptAdminService.createMembershipRequest(
+        organizationId, requesterUserId, departmentNodeId, role, additionalInfo);
   }
 
   @Override
-  public Future<DeptAdminRequest> getDeptAdminRequestById(UUID requestId) {
-    return deptAdminService.getDeptAdminRequestById(requestId);
+  public Future<DepartmentMembershipRequest> getMembershipRequestById(UUID requestId) {
+    return deptAdminService.getMembershipRequestById(requestId);
   }
 
   @Override
-  public Future<OrganizationUser> updateDeptAdminRequestStatus(
+  public Future<PaginatedResult<DepartmentMembershipRequest>> getMembershipRequests(
+      PaginatedRequest request) {
+    return deptAdminService.getMembershipRequests(request);
+  }
+
+  @Override
+  public Future<List<DepartmentMembershipRequest>> getUserMembershipRequests(UUID userId) {
+    return deptAdminService.getUserMembershipRequests(userId);
+  }
+
+  @Override
+  public Future<DepartmentMembershipRequest> updateMembershipRequestStatus(
       UUID organizationId, UUID requestId, UUID approverUserId, Status status, String remarks) {
-    return deptAdminService.updateDeptAdminRequestStatus(
+    return deptAdminService.updateMembershipRequestStatus(
         organizationId, requestId, approverUserId, status, remarks);
+  }
+
+  @Override
+  public Future<List<OrganizationUserDepartment>> getUserDepartments(
+      UUID organizationId, UUID userId) {
+    return deptAdminService.getUserDepartments(organizationId, userId);
+  }
+
+  @Override
+  public Future<List<OrganizationUserDepartment>> getDepartmentsOfUsers(
+      UUID organizationId, Collection<UUID> userIds) {
+    return deptAdminService.getDepartmentsOfUsers(organizationId, userIds);
+  }
+
+  @Override
+  public Future<List<UUID>> getUserIdsInDepartments(
+      UUID organizationId, Collection<String> nodeIds) {
+    return deptAdminService.getUserIdsInDepartments(organizationId, nodeIds);
+  }
+
+  @Override
+  public Future<Void> removeFromDepartment(
+      UUID organizationId, UUID userId, UUID departmentNodeId) {
+    return deptAdminService.removeFromDepartment(organizationId, userId, departmentNodeId);
+  }
+
+  @Override
+  public Future<Void> revokeDeptAdmin(
+      UUID organizationId, UUID userId, Collection<UUID> nodeIds) {
+    return deptAdminService.revokeDeptAdmin(organizationId, userId, nodeIds);
   }
 
   @Override

@@ -18,6 +18,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cdpg.dx.aaa.connector.service.ConnectorService;
 import org.cdpg.dx.aaa.ingestion.service.IngestionService;
+import org.cdpg.dx.aaa.ingestion.util.AdaptorMetrics;
 import org.cdpg.dx.aaa.item.model.DataBankCreationResponse;
 import org.cdpg.dx.aaa.item.model.Item;
 import org.cdpg.dx.aaa.item.util.DataBankCreationRequest;
@@ -275,7 +276,10 @@ public class ItemRegistryServiceImpl implements ItemRegistryService {
             rollbackActions.add(() -> connectorService.deleteConnector(userId, itemId)
                 .recover(x -> Future.succeededFuture()));
             DataBankCreationResponse.ResourceServerResponse rsResponse =
-                new DataBankCreationResponse.ResourceServerResponse("GATEWAY", queueModel.toJson());
+                new DataBankCreationResponse.ResourceServerResponse("GATEWAY",
+                    queueModel.toJson()
+                        .put("metricsExchange", AdaptorMetrics.gatewayExchange(itemId))
+                        .put("metricsRoutingKey", AdaptorMetrics.routingKey(itemId)));
             response.addResourceServer(rsResponse);
             return null;
           })
@@ -293,7 +297,8 @@ public class ItemRegistryServiceImpl implements ItemRegistryService {
                   .recover(x -> Future.succeededFuture()));
               DataBankCreationResponse.ResourceServerResponse rsResponse =
                   new DataBankCreationResponse.ResourceServerResponse("NGSI-LD",
-                      exchangeModel.toJson());
+                      exchangeModel.toJson()
+                          .put("metricsRoutingKey", AdaptorMetrics.routingKey(itemId)));
               response.addResourceServer(rsResponse);
               return null;
             })

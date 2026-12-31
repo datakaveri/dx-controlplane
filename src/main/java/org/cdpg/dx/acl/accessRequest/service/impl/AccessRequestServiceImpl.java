@@ -32,9 +32,8 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 import org.cdpg.dx.aaa.item.service.ItemService;
 import org.cdpg.dx.aaa.item.util.GetItemRequest;
-import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
 import org.cdpg.dx.aaa.organization.models.Role;
-import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
+import org.cdpg.dx.aaa.organization.service.DeptAdminScopeResolver;
 import org.cdpg.dx.acl.accessRequest.dao.AccessRequestDao;
 import org.cdpg.dx.acl.accessRequest.dao.model.AccessRequestDto;
 import org.cdpg.dx.acl.accessRequest.dao.model.AccessRequestSummary;
@@ -72,8 +71,7 @@ public class AccessRequestServiceImpl implements AccessRequestService {
   private final PolicyDao policyDao;
   private final AccessRuleDao accessRuleDao;
   private final KeycloakUserService keycloakUserService;
-  private final OrganizationUserDAO organizationUserDAO;
-  private final OrganizationHierarchyService organizationHierarchyService;
+  private final DeptAdminScopeResolver deptAdminScopeResolver;
 
   public AccessRequestServiceImpl(
       KeycloakUserService keycloakUserService,
@@ -81,15 +79,13 @@ public class AccessRequestServiceImpl implements AccessRequestService {
       AccessRequestDao accessRequestDao,
       PolicyDao policyDao,
       AccessRuleDao accessRuleDao,
-      OrganizationUserDAO organizationUserDAO,
-      OrganizationHierarchyService organizationHierarchyService) {
+      DeptAdminScopeResolver deptAdminScopeResolver) {
     this.keycloakUserService = keycloakUserService;
     this.itemService = itemService;
     this.accessRequestDao = Objects.requireNonNull(accessRequestDao);
     this.policyDao = policyDao;
     this.accessRuleDao = accessRuleDao;
-    this.organizationUserDAO = organizationUserDAO;
-    this.organizationHierarchyService = organizationHierarchyService;
+    this.deptAdminScopeResolver = deptAdminScopeResolver;
   }
 
   /**
@@ -102,23 +98,23 @@ public class AccessRequestServiceImpl implements AccessRequestService {
       return Future.succeededFuture(null);
     }
 
-    return organizationUserDAO
-        .getByOrganizationIdAndUserId(organizationId, userId)
-        .compose(
-            orgUser -> {
-              if (orgUser == null
-                  || orgUser.role() != Role.DEPT_ADMIN
-                  || orgUser.adminOfNodeId() == null) {
-                return Future.succeededFuture(null);
-              }
-
-              return organizationHierarchyService
-                  .getDescendantNodeIds(organizationId, orgUser.adminOfNodeId())
-                  .map(ids -> ids.stream().map(UUID::toString).collect(Collectors.toList()));
-            });
+    return deptAdminScopeResolver.resolveNodeIdStrings(organizationId, userId);
     // No recover-to-null here: dept_admins reach approve/reject with org-admin
     // authority, so a failed lookup must fail the request rather than silently
     // lift their subtree restriction.
+  }
+
+  /**
+   * Item lookup on behalf of a consumer: carries their id and organisation and opts in to
+   * shared access, so a PRIVATE item shared with the user (or their organisation) is visible
+   * to them, while an unshared PRIVATE item still fails with 403.
+   */
+  private static GetItemRequest consumerItemRequest(String itemId, DxUser consumer) {
+    GetItemRequest request = new GetItemRequest(itemId, consumer.sub().toString());
+    request.setOrganizationId(consumer.organisationId());
+    request.setRoles(consumer.roles());
+    request.setIncludeSharedAccess(true);
+    return request;
   }
 
   @Override
@@ -150,10 +146,8 @@ public class AccessRequestServiceImpl implements AccessRequestService {
                 accessRequestDto.setConstraints(constraints);
               }
 
-              GetItemRequest request = new GetItemRequest(itemId.toString(), "");
-
               return itemService
-                  .getItem(request)
+                  .getItem(consumerItemRequest(itemId.toString(), fullUser))
                   .compose(
                       responseModel -> {
                         if (responseModel.getElasticsearchResponses().isEmpty()
@@ -259,16 +253,16 @@ public class AccessRequestServiceImpl implements AccessRequestService {
 
               // get item metadata from catalogue
               UUID itemId = UUID.fromString(request.getItemId());
-              GetItemRequest itemReq = new GetItemRequest(itemId.toString(), "");
-
+              // The caller was already authorised for this request by ownershipCheck above,
+              // so read the item without consumer access checks (which reject PRIVATE items
+              // for org/dept admins, who carry no asset scopes here).
               return itemService
-                  .getItem(itemReq)
+                  .getItemSource(itemId.toString())
                   .map(
-                      itemResponse -> {
+                      itemSource -> {
                         Map<String, Object> ctx = new HashMap<>();
                         ctx.put("request", request); // safe
-                        ctx.put(
-                            "itemResponse", itemResponse.getElasticsearchResponses().getFirst());
+                        ctx.put("itemResponse", itemSource);
                         ctx.put("itemId", itemId);
                         return ctx;
                       });
@@ -720,8 +714,8 @@ public class AccessRequestServiceImpl implements AccessRequestService {
     Future<DxUser> userFuture = keycloakUserService.getUserById(consumerId);
 
     Future<JsonObject> itemFuture =
-        itemService
-            .getItem(new GetItemRequest(itemId, consumerId.toString()))
+        userFuture
+            .compose(user -> itemService.getItem(consumerItemRequest(itemId, user)))
             .map(
                 response -> {
                   if (response.getElasticsearchResponses().isEmpty()) {
@@ -851,16 +845,14 @@ public class AccessRequestServiceImpl implements AccessRequestService {
 
       if (dto.getItemId() == null) continue;
 
-      GetItemRequest request = new GetItemRequest(dto.getItemId(), "");
-
+      // Display metadata for rows the caller is already authorised to list -- read without
+      // consumer access checks, otherwise PRIVATE items are rejected and never enriched.
       Future<Void> future =
           itemService
-              .getItem(request)
+              .getItemSource(dto.getItemId())
               .onSuccess(
-                  response -> {
-                    if (!response.getElasticsearchResponses().isEmpty()) {
-
-                      JsonObject itemJson = response.getElasticsearchResponses().getFirst();
+                  itemJson -> {
+                    if (itemJson != null && !itemJson.isEmpty()) {
                       Asset asset = parseAndGetAsset(itemJson, dto.getItemId());
 
                       // Override DB values with catalogue values
@@ -1060,16 +1052,14 @@ public class AccessRequestServiceImpl implements AccessRequestService {
 
       if (dto.getItemId() == null) continue;
 
-      GetItemRequest request = new GetItemRequest(dto.getItemId(), "");
-
+      // Display metadata for rows the caller is already authorised to list -- read without
+      // consumer access checks, otherwise PRIVATE items are rejected and never enriched.
       Future<Void> future =
           itemService
-              .getItem(request)
+              .getItemSource(dto.getItemId())
               .onSuccess(
-                  response -> {
-                    if (!response.getElasticsearchResponses().isEmpty()) {
-
-                      JsonObject itemJson = response.getElasticsearchResponses().getFirst();
+                  itemJson -> {
+                    if (itemJson != null && !itemJson.isEmpty()) {
                       Asset asset = parseAndGetAsset(itemJson, dto.getItemId());
 
                       // Override DB values with catalogue values

@@ -1,0 +1,2433 @@
+{
+  "info": {
+    "_postman_id": "d3c1d583-8b7a-4b06-b88c-674754477459",
+    "name": "DX Control Plane - Org Hierarchy Changes",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Tests the org hierarchy changes: nested department listings with counts, the nested `department.hierarchy` on requests, and department delete.\n\n**Setup:** import `env-org-hierarchy.postman_environment.json`, select it, and fill in the URLs and users.\n\n- **orgadmin**: org_admin of a test organisation.\n- **member**: an ordinary member of the same organisation (not its org_admin).\n- **joiner** (optional): a user in no organisation, without a pending join request there. Leave blank to skip the join request checks.\n\nIf password sign-in is not enabled for the client, leave `*_user` blank and paste tokens into `*_token`.\n\n**Run the folders in order** (Collection Runner, or one request at a time). It creates its own department tree and deletes only that. If a run stops halfway, send \"Remove the member from Platform\" and then \"Delete the rest of the tree\".\n\nA run emails about the join requests, if email is on, and leaves two rejected join requests for the joiner.\n\n**Not covered:** the 409 for a department that owns catalogue items."
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Signs in the role this request uses, fills in ids from its token, and skips",
+          "// the request when a variable it needs is not set yet.",
+          "if (pm.info.requestName === \"Create test departments\") {",
+          "    // A new run: new names, and no ids left over from the last one.",
+          "    const ts = Date.now();",
+          "    pm.environment.set(\"root_name\", \"Postman Test \" + ts);",
+          "    pm.environment.set(\"joiner_email\", \"postman.test.\" + ts + \"@example.com\");",
+          "    [\"root_id\", \"engineering_id\", \"platform_id\", \"data_services_id\", \"finance_id\",",
+          "     \"membership_request_id\", \"join_request_id\", \"join_pending\"].forEach(k => pm.environment.unset(k));",
+          "}",
+          "",
+          "const authHeader = pm.request.headers.get(\"Authorization\") || \"\";",
+          "const m = authHeader.match(/\\{\\{(\\w+)_token\\}\\}/);",
+          "const role = m && m[1];",
+          "",
+          "function claims(token) {",
+          "    try {",
+          "        const p = token.split(\".\")[1].replace(/-/g, \"+\").replace(/_/g, \"/\");",
+          "        return JSON.parse(Buffer.from(p, \"base64\").toString(\"utf8\"));",
+          "    } catch (e) { return null; }",
+          "}",
+          "function valid(token) {",
+          "    const c = token && claims(token);",
+          "    return !!c && (!c.exp || c.exp * 1000 > Date.now() + 30000);",
+          "}",
+          "function finish() {",
+          "    const c = role && claims(pm.environment.get(role + \"_token\") || \"\");",
+          "    if (c) {",
+          "        pm.environment.set(role + \"_id\", c.sub);",
+          "        if (role === \"orgadmin\" && c.organisation_id) pm.environment.set(\"org_id\", c.organisation_id);",
+          "    }",
+          "    const text = pm.request.url.toString() + authHeader + (pm.request.body && pm.request.body.raw || \"\");",
+          "    const missing = [...new Set([...text.matchAll(/\\{\\{(\\w+)\\}\\}/g)].map(x => x[1]))]",
+          "        .filter(k => !pm.variables.get(k));",
+          "    if (missing.length) {",
+          "        console.warn(\"Skipped '\" + pm.info.requestName + \"': not set: \" + missing.join(\", \"));",
+          "        pm.execution.skipRequest();",
+          "    }",
+          "}",
+          "",
+          "if (!role || valid(pm.environment.get(role + \"_token\")) || !pm.environment.get(role + \"_user\")) {",
+          "    finish();",
+          "} else {",
+          "    pm.sendRequest({",
+          "        url: pm.environment.get(\"kc_url\") + \"/realms/\" + pm.environment.get(\"realm\") + \"/protocol/openid-connect/token\",",
+          "        method: \"POST\",",
+          "        header: { \"Content-Type\": \"application/x-www-form-urlencoded\" },",
+          "        body: { mode: \"urlencoded\", urlencoded: [",
+          "            { key: \"grant_type\", value: \"password\" },",
+          "            { key: \"client_id\", value: pm.environment.get(\"client_id\") },",
+          "            ...(pm.environment.get(\"client_secret\") ? [{ key: \"client_secret\", value: pm.environment.get(\"client_secret\") }] : []),",
+          "            { key: \"username\", value: pm.environment.get(role + \"_user\") },",
+          "            { key: \"password\", value: pm.environment.get(role + \"_pass\") }",
+          "        ] }",
+          "    }, (err, res) => {",
+          "        if (err || res.code !== 200) {",
+          "            console.error(\"Sign-in failed for \" + role + \": \" + (err || res.code + \" \" + res.text()));",
+          "            pm.environment.unset(role + \"_token\");",
+          "        } else {",
+          "            pm.environment.set(role + \"_token\", res.json().access_token);",
+          "        }",
+          "        finish();",
+          "    });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Setup",
+      "description": "",
+      "item": [
+        {
+          "name": "Create test departments",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 201\", () => pm.response.to.have.status(201));",
+                  "pm.test(\"Returns the created departments as a tree\", () => {",
+                  "    pm.expect(result).to.be.an(\"array\").with.length(1);",
+                  "    let total = 0;",
+                  "    walk(result, n => { checkNode(n); total++; pm.expect([n.adminCount, n.userCount]).to.eql([0, 0]); });",
+                  "    pm.expect(total).to.eql(5);",
+                  "    pm.expect(names(result[0])).to.eql([\"Engineering\", \"Finance\"]);",
+                  "    const ids = { root_id: env(\"root_name\"), engineering_id: \"Engineering\", platform_id: \"Platform\", data_services_id: \"Data Services\", finance_id: \"Finance\" };",
+                  "    Object.entries(ids).forEach(([key, name]) => {",
+                  "        let d;",
+                  "        walk(result, n => { if (n.name === name) d = n; });",
+                  "        pm.expect(d, name).to.be.an(\"object\");",
+                  "        pm.environment.set(key, d.id);",
+                  "    });",
+                  "});",
+                  "if (!env(\"root_id\")) pm.execution.setNextRequest(null); // nothing to test against"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments"
+              ]
+            },
+            "description": "Creates a new, uniquely named tree. Every later request, deletes included, works only on it.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"departments\": [\n    {\n      \"name\": \"{{root_name}}\",\n      \"subDepartments\": [\n        {\n          \"name\": \"Engineering\",\n          \"subDepartments\": [\n            {\n              \"name\": \"Platform\",\n              \"subDepartments\": [\n                {\n                  \"name\": \"Data Services\"\n                }\n              ]\n            }\n          ]\n        },\n        {\n          \"name\": \"Finance\"\n        }\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "2. Department tree (org admin)",
+      "description": "",
+      "item": [
+        {
+          "name": "Get all departments as a tree",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Every department has the new shape\", () => {",
+                  "    walk(result, checkNode);",
+                  "});",
+                  "pm.test(\"Test tree is nested under its top-level department\", () => {",
+                  "    const root = result.find(d => d.id === env(\"root_id\"));",
+                  "    pm.expect(root, \"root is at the top level\").to.be.an(\"object\");",
+                  "    pm.expect(names(root)).to.eql([\"Engineering\", \"Finance\"]);",
+                  "    pm.expect(names(find(result, env(\"engineering_id\")))).to.eql([\"Platform\"]);",
+                  "    pm.expect(names(find(result, env(\"platform_id\")))).to.eql([\"Data Services\"]);",
+                  "    pm.expect(find(result, env(\"data_services_id\")).subDepartments).to.eql([]);",
+                  "});",
+                  "pm.test(\"Counts start at 0\", () => {",
+                  "    walk([find(result, env(\"root_id\"))], n => pm.expect([n.adminCount, n.userCount], n.name).to.eql([0, 0]));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Member sees the departments in the organisation",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Departments are nested, without counts\", () => {",
+                  "    walk(result.departments, n => pm.expect(n).to.have.all.keys(\"id\", \"name\", \"path\", \"level\", \"subDepartments\"));",
+                  "    const root = result.departments.find(d => d.id === env(\"root_id\"));",
+                  "    pm.expect(root).to.be.an(\"object\");",
+                  "    pm.expect(names(root)).to.eql([\"Engineering\", \"Finance\"]);",
+                  "    pm.expect(names(find(result.departments, env(\"platform_id\")))).to.eql([\"Data Services\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{member_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organisations/{{org_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organisations",
+                "{{org_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Organisation list nests departments",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Same shape for every organisation\", () => {",
+                  "    result.forEach(o => {",
+                  "        pm.expect(o.departments, o.orgName).to.be.an(\"array\");",
+                  "        walk(o.departments, n => pm.expect(n).to.have.all.keys(\"id\", \"name\", \"path\", \"level\", \"subDepartments\"));",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{member_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organisations?page=1&size=10",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organisations"
+              ],
+              "query": [
+                {
+                  "key": "page",
+                  "value": "1"
+                },
+                {
+                  "key": "size",
+                  "value": "10"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Member cannot list all departments (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{member_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "3. Membership request and counts",
+      "description": "",
+      "item": [
+        {
+          "name": "Member asks to become admin of Platform",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Shows the nested hierarchy\", () => {",
+                  "    checkChain(result.department, env(\"platform_id\"), [env(\"root_name\"), \"Engineering\", \"Platform\"], [\"Data Services\"]);",
+                  "    pm.environment.set(\"membership_request_id\", result.id);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{member_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/department-membership-requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "department-membership-requests"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"departmentId\": \"{{platform_id}}\",\n  \"departmentRole\": \"dept_admin\",\n  \"additionalInfo\": {\n    \"purpose\": \"Postman test\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get my membership requests",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Request shows the nested hierarchy\", () => {",
+                  "    const r = result.find(x => x.id === env(\"membership_request_id\"));",
+                  "    pm.expect(r).to.be.an(\"object\");",
+                  "    checkChain(r.department, env(\"platform_id\"), [env(\"root_name\"), \"Engineering\", \"Platform\"], [\"Data Services\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{member_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/user/organisations/department-membership-requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "user",
+                "organisations",
+                "department-membership-requests"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Get membership requests (org admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Request shows the nested hierarchy\", () => {",
+                  "    const r = result.find(x => x.id === env(\"membership_request_id\"));",
+                  "    pm.expect(r).to.be.an(\"object\");",
+                  "    checkChain(r.department, env(\"platform_id\"), [env(\"root_name\"), \"Engineering\", \"Platform\"], [\"Data Services\"]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/department-membership-requests?departmentId={{platform_id}}&status=pending",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "department-membership-requests"
+              ],
+              "query": [
+                {
+                  "key": "departmentId",
+                  "value": "{{platform_id}}"
+                },
+                {
+                  "key": "status",
+                  "value": "pending"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Approve the request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/department-membership-requests/{{membership_request_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "department-membership-requests",
+                "{{membership_request_id}}"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"granted\",\n  \"remarks\": \"Postman test\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Counts include the new admin",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Platform has 1 admin and 1 user; the others none\", () => {",
+                  "    walk([find(result, env(\"root_id\"))], n => {",
+                  "        const c = n.id === env(\"platform_id\") ? 1 : 0;",
+                  "        pm.expect([n.adminCount, n.userCount], n.name).to.eql([c, c]);",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Dept admin gets their own tree",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Platform is there with Data Services nested\", () => {",
+                  "    walk(result, checkNode);",
+                  "    const p = find(result, env(\"platform_id\"));",
+                  "    pm.expect(p).to.be.an(\"object\");",
+                  "    pm.expect(names(p)).to.eql([\"Data Services\"]);",
+                  "});",
+                  "pm.test(\"Departments above theirs are not shown\", () => {",
+                  "    pm.expect(find(result, env(\"engineering_id\"))).to.eql(undefined);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{member_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/department",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "department"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "4. Delete is refused",
+      "description": "",
+      "item": [
+        {
+          "name": "Dept admin cannot delete (403)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 403\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{member_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments/{{platform_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments",
+                "{{platform_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Invalid department id (400)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments/not-a-uuid",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments",
+                "not-a-uuid"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Unknown department (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments/00000000-0000-4000-8000-000000000000",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments",
+                "00000000-0000-4000-8000-000000000000"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Department in use below it (409)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Says that users still belong to it\", () => {",
+                  "    pm.expect(pm.response.text()).to.include(\"cannot be deleted\").and.include(\"1 user belongs\");",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments/{{root_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments",
+                "{{root_id}}"
+              ]
+            },
+            "description": "The member belongs to Platform, two levels below the department being deleted."
+          },
+          "response": []
+        },
+        {
+          "name": "Nothing was deleted",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"All 5 departments are still there\", () => {",
+                  "    let n = 0;",
+                  "    walk([find(result, env(\"root_id\"))], () => n++);",
+                  "    pm.expect(n).to.eql(5);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "5. Join requests (optional joiner)",
+      "description": "Skipped when no joiner is configured.",
+      "item": [
+        {
+          "name": "Ask to join as admin of Data Services",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{joiner_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organisations/{{org_id}}/join_requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organisations",
+                "{{org_id}}",
+                "join_requests"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"job_title\": \"Tester\",\n  \"emp_id\": \"PM-TEST\",\n  \"official_email\": \"{{joiner_email}}\",\n  \"departmentId\": \"{{data_services_id}}\",\n  \"departmentRole\": \"dept_admin\",\n  \"additionalInfo\": {\n    \"purpose\": \"Postman test\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get join requests (org admin)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "if (!env(\"joiner_id\")) { console.warn(\"No joiner configured: join request checks skipped\"); } else {",
+                  "pm.test(\"Request shows the nested hierarchy\", () => {",
+                  "    const r = result.find(x => x.user_id === env(\"joiner_id\"));",
+                  "    pm.expect(r).to.be.an(\"object\");",
+                  "    pm.environment.set(\"join_request_id\", r.id);",
+                  "    checkChain(r.department, env(\"data_services_id\"), [env(\"root_name\"), \"Engineering\", \"Platform\", \"Data Services\"], []);",
+                  "});",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organisations/{{org_id}}/join_requests?departmentId={{data_services_id}}&status=pending",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organisations",
+                "{{org_id}}",
+                "join_requests"
+              ],
+              "query": [
+                {
+                  "key": "departmentId",
+                  "value": "{{data_services_id}}"
+                },
+                {
+                  "key": "status",
+                  "value": "pending"
+                }
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Reject the request",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organisations/{{org_id}}/join_requests/{{join_request_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organisations",
+                "{{org_id}}",
+                "join_requests",
+                "{{join_request_id}}"
+              ]
+            },
+            "description": "Leaves a decided dept_admin request on Data Services. Before V102 this made deleting the department fail.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"rejected\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Ask again, left pending",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) pm.environment.set(\"join_pending\", \"1\");"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{joiner_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organisations/{{org_id}}/join_requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organisations",
+                "{{org_id}}",
+                "join_requests"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"job_title\": \"Tester\",\n  \"emp_id\": \"PM-TEST\",\n  \"official_email\": \"{{joiner_email}}\",\n  \"departmentId\": \"{{data_services_id}}\",\n  \"departmentRole\": \"dept_admin\",\n  \"additionalInfo\": {\n    \"purpose\": \"Postman test\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Get my join requests",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Both requests show the nested hierarchy\", () => {",
+                  "    const mine = result.filter(r => r.department && r.department.id === env(\"data_services_id\"));",
+                  "    pm.expect(mine).to.have.length(2);",
+                  "    mine.forEach(r => checkChain(r.department, env(\"data_services_id\"), [env(\"root_name\"), \"Engineering\", \"Platform\", \"Data Services\"], []));",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{joiner_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/user/organisations/join_requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "user",
+                "organisations",
+                "join_requests"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "6. Delete",
+      "description": "",
+      "item": [
+        {
+          "name": "Member asks to join Data Services, left pending",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{member_token}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/department-membership-requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "department-membership-requests"
+              ]
+            },
+            "description": "",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"departmentId\": \"{{data_services_id}}\",\n  \"departmentRole\": \"member\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "response": []
+        },
+        {
+          "name": "Remove the member from Platform",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organisations/{{org_id}}/users/{{member_id}}/departments/{{platform_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organisations",
+                "{{org_id}}",
+                "users",
+                "{{member_id}}",
+                "departments",
+                "{{platform_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Delete Platform and its sub-department",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Deletes Platform and Data Services\", () => {",
+                  "    pm.expect(result.deletedDepartmentIds).to.have.members([env(\"platform_id\"), env(\"data_services_id\")]);",
+                  "});",
+                  "pm.test(\"Counts the rejected requests\", () => {",
+                  "    pm.expect(result.rejectedJoinRequests).to.eql(env(\"join_pending\") ? 1 : 0);",
+                  "    pm.expect(result.rejectedProviderRequests).to.eql(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments/{{platform_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments",
+                "{{platform_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "The rest of the tree is intact",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Engineering is now empty and Finance remains\", () => {",
+                  "    pm.expect(names(find(result, env(\"root_id\")))).to.eql([\"Engineering\", \"Finance\"]);",
+                  "    pm.expect(find(result, env(\"engineering_id\")).subDepartments).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Member's requests went with the departments",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"No request for a deleted department\", () => {",
+                  "    pm.expect(result.filter(r => [env(\"platform_id\"), env(\"data_services_id\")].includes(r.requested_node_id))).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{member_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/user/organisations/department-membership-requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "user",
+                "organisations",
+                "department-membership-requests"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Joiner's requests are kept as rejected",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Both are rejected and have no department\", () => {",
+                  "    const mine = result.filter(r => r.official_email === env(\"joiner_email\"));",
+                  "    pm.expect(mine).to.have.length(2);",
+                  "    mine.forEach(r => {",
+                  "        pm.expect(r.status).to.eql(\"rejected\");",
+                  "        pm.expect(r).to.not.have.property(\"department\");",
+                  "    });",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{joiner_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/user/organisations/join_requests",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "user",
+                "organisations",
+                "join_requests"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Deleting it again (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments/{{platform_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments",
+                "{{platform_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Get a deleted department (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments/{{platform_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments",
+                "{{platform_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Get children of a deleted department (404)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments/{{platform_id}}/children",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments",
+                "{{platform_id}}",
+                "children"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        },
+        {
+          "name": "Delete the rest of the tree",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const body = (() => { try { return pm.response.json(); } catch (e) { return {}; } })();",
+                  "const result = body.result;",
+                  "const env = k => pm.environment.get(k);",
+                  "const walk = (nodes, f) => (nodes || []).forEach(n => { f(n); walk(n.subDepartments, f); });",
+                  "const find = (nodes, id) => { let hit; walk(nodes, n => { if (n.id === id) hit = n; }); return hit; };",
+                  "const names = n => (n.subDepartments || []).map(c => c.name).sort();",
+                  "function checkNode(n) {",
+                  "    pm.expect(n).to.include.all.keys(\"id\", \"name\", \"path\", \"level\", \"createdAt\", \"adminCount\", \"userCount\", \"subDepartments\");",
+                  "    pm.expect(n).to.not.have.any.keys(\"organizationId\", \"parentId\", \"updatedAt\");",
+                  "    pm.expect(n.subDepartments).to.be.an(\"array\");",
+                  "}",
+                  "function checkChain(d, id, chainNames, lastChildren) {",
+                  "    pm.expect(d, \"department\").to.be.an(\"object\");",
+                  "    pm.expect(d.id).to.eql(id);",
+                  "    pm.expect(d.hierarchy, \"hierarchy is one nested object, not an array\").to.be.an(\"object\").and.not.an(\"array\");",
+                  "    let n = d.hierarchy;",
+                  "    chainNames.forEach((name, i) => {",
+                  "        checkNode(n);",
+                  "        pm.expect(n.name).to.eql(name);",
+                  "        if (i < chainNames.length - 1) {",
+                  "            pm.expect(n.subDepartments, \"only the next department on the way down\").to.have.length(1);",
+                  "            n = n.subDepartments[0];",
+                  "        }",
+                  "    });",
+                  "    pm.expect(names(n)).to.eql(lastChildren);",
+                  "}",
+                  "",
+                  "pm.test(\"Status is 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Includes the remaining 3 departments\", () => {",
+                  "    pm.expect(result.deletedDepartmentIds).to.include.members([env(\"root_id\"), env(\"engineering_id\"), env(\"finance_id\")]);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "DELETE",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{orgadmin_token}}"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/iudx/v2/auth/organizations/{{org_id}}/hierarchy/departments/{{root_id}}",
+              "host": [
+                "{{base_url}}"
+              ],
+              "path": [
+                "iudx",
+                "v2",
+                "auth",
+                "organizations",
+                "{{org_id}}",
+                "hierarchy",
+                "departments",
+                "{{root_id}}"
+              ]
+            },
+            "description": ""
+          },
+          "response": []
+        }
+      ]
+    }
+  ]
+}

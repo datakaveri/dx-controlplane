@@ -8,6 +8,7 @@ import io.vertx.core.json.JsonObject;
 import java.util.*;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
+import org.cdpg.dx.aaa.ingestion.util.AdaptorMetrics;
 import org.cdpg.dx.common.exception.DxBadRequestException;
 import org.cdpg.dx.common.exception.ExchangeNotFoundException;
 import org.cdpg.dx.databroker.model.ExchangeSubscribersResponse;
@@ -19,9 +20,11 @@ import org.cdpg.dx.databroker.util.Vhosts;
 public class IngestionServiceImpl implements IngestionService {
   private static final Logger LOGGER = LogManager.getLogger(IngestionServiceImpl.class);
   private final DataBrokerService dataBroker;
+  private final String adaptorMetricsProdQueue;
 
-  public IngestionServiceImpl(DataBrokerService dataBroker) {
+  public IngestionServiceImpl(DataBrokerService dataBroker, String adaptorMetricsProdQueue) {
     this.dataBroker = dataBroker;
+    this.adaptorMetricsProdQueue = adaptorMetricsProdQueue;
   }
 
   @Override
@@ -48,6 +51,18 @@ public class IngestionServiceImpl implements IngestionService {
               return dataBroker
                   .queueBinding(
                       assetId, DATABASE_QUEUE, assetId, Vhosts.IUDX_PROD)
+                  .map(v -> meta);
+            })
+        .compose(
+            meta -> {
+              LOGGER.debug("Database queue bound. Binding to {}...", adaptorMetricsProdQueue);
+              // Same exchange, so the existing write permission already covers metrics.
+              return dataBroker
+                  .queueBinding(
+                      assetId,
+                      adaptorMetricsProdQueue,
+                      AdaptorMetrics.routingKey(assetId),
+                      Vhosts.IUDX_PROD)
                   .map(v -> meta);
             })
         /*.compose(

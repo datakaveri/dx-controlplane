@@ -4,19 +4,25 @@ import static org.cdpg.dx.common.util.DateTimeHelper.FORMATTER;
 
 import io.vertx.core.Future;
 import java.time.LocalDateTime;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 import org.cdpg.dx.aaa.organization.config.Constants;
 import org.cdpg.dx.aaa.organization.dao.OrganizationApprovalDAO;
 import org.cdpg.dx.aaa.organization.dao.OrganizationHierarchyNodeDAO;
 import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
+import org.cdpg.dx.aaa.organization.dao.OrganizationUserDepartmentDAO;
 import org.cdpg.dx.aaa.organization.models.OrganizationApproval;
 import org.cdpg.dx.aaa.organization.models.OrganizationApprovalStage;
 import org.cdpg.dx.aaa.organization.models.OrganizationApprovalType;
 import org.cdpg.dx.aaa.organization.models.OrganizationHierarchyNode;
 import org.cdpg.dx.aaa.organization.models.OrganizationUser;
+import org.cdpg.dx.aaa.organization.models.OrganizationUserDepartment;
 import org.cdpg.dx.aaa.organization.models.Role;
 import org.cdpg.dx.aaa.organization.service.OrganizationApprovalPolicy;
 import org.cdpg.dx.aaa.organization.service.OrganizationApprovalService;
@@ -34,10 +40,9 @@ import org.slf4j.LoggerFactory;
  *
  * <p>Authorization rule: the org_admin (who administers the whole
  * organization by role, not through any department node) or any dept_admin
- * whose {@code adminOfNodeId} is an ancestor-or-self of the request's {@code
- * targetNodeId} may approve --
- * delegation is activated via ltree path containment, not a fixed level
- * number. Only ever invoked for organizations that have a department tree;
+ * of a department that is an ancestor-or-self of the request's {@code
+ * targetNodeId} may approve (a member may administer several departments;
+ * any one of them suffices). Only ever invoked for organizations that have a department tree;
  * flat organizations keep the original direct org_admin-only flow untouched
  * (see the {@code hasHierarchy} branches in {@code
  * OrganizationMembershipServiceImpl}).
@@ -49,6 +54,7 @@ public class OrganizationApprovalServiceImpl implements OrganizationApprovalServ
   private final OrganizationApprovalDAO approvalDAO;
   private final OrganizationHierarchyNodeDAO hierarchyNodeDAO;
   private final OrganizationUserDAO organizationUserDAO;
+  private final OrganizationUserDepartmentDAO userDepartmentDAO;
   private final OrganizationApprovalPolicy approvalPolicy;
   private final OrganizationHierarchyService hierarchyService;
 
@@ -56,12 +62,14 @@ public class OrganizationApprovalServiceImpl implements OrganizationApprovalServ
       OrganizationApprovalDAO approvalDAO,
       OrganizationHierarchyNodeDAO hierarchyNodeDAO,
       OrganizationUserDAO organizationUserDAO,
+      OrganizationUserDepartmentDAO userDepartmentDAO,
       OrganizationApprovalPolicy approvalPolicy,
       OrganizationHierarchyService hierarchyService) {
 
     this.approvalDAO = approvalDAO;
     this.hierarchyNodeDAO = hierarchyNodeDAO;
     this.organizationUserDAO = organizationUserDAO;
+    this.userDepartmentDAO = userDepartmentDAO;
     this.approvalPolicy = approvalPolicy;
     this.hierarchyService = hierarchyService;
   }
@@ -121,8 +129,8 @@ public class OrganizationApprovalServiceImpl implements OrganizationApprovalServ
                             return Future.succeededFuture(false);
                           }
 
-                          return canApproveTarget(
-                              organizationId, context, approvalType, targetNodeId);
+                          return Future.succeededFuture(
+                              approvingNode(approvalPolicy, context, approvalType, targetNodeId).isPresent());
                         }))
         .recover(throwable -> Future.succeededFuture(false));
   }
@@ -165,37 +173,50 @@ public class OrganizationApprovalServiceImpl implements OrganizationApprovalServ
         OrganizationApprovalStage.REJECTED);
   }
 
-  private Future<Boolean> canApproveTarget(
-      UUID organizationId,
+  /**
+   * Who the approver acts as for {@code targetNodeId}, if they may decide it: {@link
+   * Approving#ORG_ADMIN} for the org_admin, else the closest department they administer that
+   * contains the target -- strictly above it for a request to become a department's admin, since
+   * an admin of that same department cannot appoint a peer. A dept_admin may approve their own
+   * request this way when they administer a department above the one they asked for.
+   */
+  static Optional<Approving> approvingNode(
+      OrganizationApprovalPolicy policy,
       ApproverContext context,
       OrganizationApprovalType approvalType,
       UUID targetNodeId) {
 
     // The org_admin administers the whole organization and is unrestricted.
     if (context.isOrgAdmin()) {
-      return Future.succeededFuture(true);
+      return Optional.of(Approving.ORG_ADMIN);
     }
 
-    if (!approvalPolicy.isDelegable(approvalType)) {
-      return Future.succeededFuture(false);
+    if (!policy.isDelegable(approvalType)
+        || targetNodeId == null) {
+      // A department-scoped approval type with no target recorded on the underlying request --
+      // only the org_admin (handled above) may act.
+      return Optional.empty();
     }
 
-    if (targetNodeId == null) {
-      // A department-scoped approval type with no target recorded on the
-      // underlying request -- only the org_admin (handled above) may act.
-      return Future.succeededFuture(false);
-    }
-
-    // A request to become a department's admin (a member's self-request, or
-    // joining as dept_admin) must be approved from above: an existing admin
-    // of that same department cannot appoint a peer, so these cases require a
-    // *strict* ancestor rather than ancestor-or-self.
     boolean strict =
         approvalType == OrganizationApprovalType.DEPT_ADMIN_SELF_REQUEST
             || approvalType == OrganizationApprovalType.DEPT_ADMIN_JOIN;
 
-    return hierarchyService.isAncestorOrSelf(
-        organizationId, context.node().id(), targetNodeId, strict);
+    Set<UUID> above = DeptAdminServiceImpl.ancestors(context.organizationNodes(), targetNodeId, strict);
+
+    return context.adminNodes().stream()
+        .filter(node -> above.contains(node.id()))
+        .max(Comparator.comparingInt(OrganizationHierarchyNode::level))
+        .map(Approving::new);
+  }
+
+  /** The department an approval is decided as; {@code node} is null for the org_admin. */
+  record Approving(OrganizationHierarchyNode node) {
+    static final Approving ORG_ADMIN = new Approving(null);
+
+    int level() {
+      return node == null ? 0 : node.level();
+    }
   }
 
   private Future<OrganizationApproval> processApproval(
@@ -220,10 +241,12 @@ public class OrganizationApprovalServiceImpl implements OrganizationApprovalServ
                                     "No pending approval found for request: " + requestId));
                           }
 
-                          return canApproveTarget(organizationId, context, approvalType, targetNodeId)
+                          Optional<Approving> approving =
+                              approvingNode(approvalPolicy, context, approvalType, targetNodeId);
+                          return Future.succeededFuture(approving)
                               .compose(
                                   allowed -> {
-                                    if (!allowed) {
+                                    if (allowed.isEmpty()) {
                                       return Future.failedFuture(
                                           new DxForbiddenException(
                                               "User does not have permission to approve this"
@@ -233,13 +256,13 @@ public class OrganizationApprovalServiceImpl implements OrganizationApprovalServ
                                     Map<String, Object> updateFields = new HashMap<>();
                                     updateFields.put(
                                         Constants.PROCESSED_BY_USER_ID, approverUserId.toString());
-                                    if (context.node() != null) {
+                                    Approving as = allowed.get();
+                                    if (as.node() != null) {
                                       updateFields.put(
                                           Constants.PROCESSED_BY_NODE_ID,
-                                          context.node().id().toString());
+                                          as.node().id().toString());
                                     }
-                                    updateFields.put(
-                                        Constants.PROCESSED_BY_LEVEL, context.level());
+                                    updateFields.put(Constants.PROCESSED_BY_LEVEL, as.level());
                                     updateFields.put(Constants.STATUS, resultStatus.getStatus());
                                     if (remarks != null) {
                                       updateFields.put(Constants.REMARKS, remarks);
@@ -283,25 +306,28 @@ public class OrganizationApprovalServiceImpl implements OrganizationApprovalServ
               }
 
               if (user.role() == Role.ADMIN) {
-                return Future.succeededFuture(new ApproverContext(user, null));
+                return Future.succeededFuture(new ApproverContext(user, List.of(), List.of()));
               }
 
-              if (user.adminOfNodeId() == null) {
-                return Future.failedFuture(
-                    new DxForbiddenException("User does not administer any department"));
-              }
-
-              return hierarchyNodeDAO
-                  .getByIdAndOrganizationId(user.adminOfNodeId(), organizationId)
+              return Future.all(
+                      userDepartmentDAO.getByUser(organizationId, userId),
+                      hierarchyNodeDAO.getByOrganizationId(organizationId))
                   .compose(
-                      node -> {
-                        if (node == null) {
+                      all -> {
+                        List<OrganizationUserDepartment> memberships = all.resultAt(0);
+                        List<OrganizationHierarchyNode> nodes = all.resultAt(1);
+                        Set<UUID> adminOf =
+                            memberships.stream()
+                                .filter(OrganizationUserDepartment::isDeptAdmin)
+                                .map(OrganizationUserDepartment::nodeId)
+                                .collect(Collectors.toSet());
+                        List<OrganizationHierarchyNode> adminNodes =
+                            nodes.stream().filter(node -> adminOf.contains(node.id())).toList();
+                        if (adminNodes.isEmpty()) {
                           return Future.failedFuture(
-                              new DxNotFoundException(
-                                  "Department administered by this user was not found"));
+                              new DxForbiddenException("User does not administer any department"));
                         }
-
-                        return Future.succeededFuture(new ApproverContext(user, node));
+                        return Future.succeededFuture(new ApproverContext(user, adminNodes, nodes));
                       });
             });
   }
@@ -314,17 +340,16 @@ public class OrganizationApprovalServiceImpl implements OrganizationApprovalServ
   }
 
   /**
-   * {@code node} is the department a dept_admin administers; null for the
-   * org_admin, who sits above every department (level 0).
+   * {@code adminNodes} are the departments a dept_admin administers (empty for the org_admin, who
+   * sits above every department at level 0); {@code organizationNodes} is the whole tree.
    */
-  private record ApproverContext(OrganizationUser user, OrganizationHierarchyNode node) {
+  record ApproverContext(
+      OrganizationUser user,
+      List<OrganizationHierarchyNode> adminNodes,
+      List<OrganizationHierarchyNode> organizationNodes) {
 
     boolean isOrgAdmin() {
-      return node == null;
-    }
-
-    int level() {
-      return node == null ? 0 : node.level();
+      return user.role() == Role.ADMIN;
     }
   }
 }

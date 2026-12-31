@@ -586,7 +586,12 @@
       For a delegated call the delegator's shares are returned.
 
       Both active and revoked shares are returned unless `status` is given. Each record
-      carries the shared item's name, type and organization from the catalogue.
+      carries the shared item's name, type, organization and catalogue status from the
+      catalogue.
+
+      An item can be shared before it is verified, published or has its data uploaded. Use
+      `itemActive=true` for only shares of items that are live in the catalogue, or
+      `itemActive=false` for only those that are not.
     operationId: get-cat-v2-asset-shares-provider
     security:
       - authorization: []
@@ -594,6 +599,7 @@
       - $ref: ../components/parameters.yaml#/ShareStatusParam
       - $ref: ../components/parameters.yaml#/ShareTypeParam
       - $ref: ../components/parameters.yaml#/ShareItemIdParam
+      - $ref: ../components/parameters.yaml#/ShareItemActiveParam
       - $ref: ../components/parameters.yaml#/PageParam
       - $ref: ../components/parameters.yaml#/SizeParam
       - $ref: ../components/parameters.yaml#/ShareSortParam
@@ -662,6 +668,7 @@
       - $ref: ../components/parameters.yaml#/ShareStatusParam
       - $ref: ../components/parameters.yaml#/ShareTypeParam
       - $ref: ../components/parameters.yaml#/ShareItemIdParam
+      - $ref: ../components/parameters.yaml#/ShareItemActiveParam
       - $ref: ../components/parameters.yaml#/ShareProviderIdParam
       - $ref: ../components/parameters.yaml#/PageParam
       - $ref: ../components/parameters.yaml#/SizeParam
@@ -730,6 +737,7 @@
       - $ref: ../components/parameters.yaml#/ShareStatusParam
       - $ref: ../components/parameters.yaml#/ShareTypeParam
       - $ref: ../components/parameters.yaml#/ShareItemIdParam
+      - $ref: ../components/parameters.yaml#/ShareItemActiveParam
       - $ref: ../components/parameters.yaml#/ShareProviderIdParam
       - $ref: ../components/parameters.yaml#/PageParam
       - $ref: ../components/parameters.yaml#/SizeParam

@@ -24,8 +24,6 @@ public record OrganizationUser(
     String empId,
     String orgManagerPhoneNo,
     String officialEmail,
-    UUID hierarchyNodeId,
-    UUID adminOfNodeId,
     LocalDateTime createdAt,
     LocalDateTime updatedAt)
     implements BaseEntity<OrganizationUser> {
@@ -44,12 +42,6 @@ public record OrganizationUser(
           requireNonNull(json.getString(Constants.EMP_ID), Constants.EMP_ID),
           json.getString(Constants.PHONE_NO),
           requireNonNull(json.getString(Constants.OFFICIAL_EMAIL), Constants.OFFICIAL_EMAIL),
-          json.getString(Constants.HIERARCHY_NODE_ID) != null
-              ? UUID.fromString(json.getString(Constants.HIERARCHY_NODE_ID))
-              : null,
-          json.getString(Constants.ADMIN_OF_NODE_ID) != null
-              ? UUID.fromString(json.getString(Constants.ADMIN_OF_NODE_ID))
-              : null,
           parseDateTime(json.getString(Constants.CREATED_AT)),
           parseDateTime(json.getString(Constants.UPDATED_AT)));
         } catch (IllegalArgumentException e) {
@@ -71,8 +63,6 @@ public record OrganizationUser(
         if (orgManagerPhoneNo != null && !orgManagerPhoneNo.isEmpty())
             json.put(Constants.PHONE_NO, orgManagerPhoneNo);
         json.put(Constants.OFFICIAL_EMAIL, officialEmail);
-        if (hierarchyNodeId != null) json.put(Constants.HIERARCHY_NODE_ID, hierarchyNodeId.toString());
-        if (adminOfNodeId != null) json.put(Constants.ADMIN_OF_NODE_ID, adminOfNodeId.toString());
         if (createdAt != null) json.put(Constants.CREATED_AT, createdAt.format(FORMATTER));
         if (updatedAt != null) json.put(Constants.UPDATED_AT, updatedAt.format(FORMATTER));
 
@@ -93,8 +83,6 @@ public record OrganizationUser(
         if (orgManagerPhoneNo != null && !orgManagerPhoneNo.isEmpty())
             map.put(Constants.PHONE_NO, orgManagerPhoneNo);
         map.put(Constants.OFFICIAL_EMAIL, officialEmail);
-        if (hierarchyNodeId != null) map.put(Constants.HIERARCHY_NODE_ID, hierarchyNodeId.toString());
-        if (adminOfNodeId != null) map.put(Constants.ADMIN_OF_NODE_ID, adminOfNodeId.toString());
         if (createdAt != null) map.put(Constants.CREATED_AT, createdAt.format(FORMATTER));
         if (updatedAt != null) map.put(Constants.UPDATED_AT, updatedAt.format(FORMATTER));
 

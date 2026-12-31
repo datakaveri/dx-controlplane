@@ -45,6 +45,8 @@
     "vocContext": "https://voc.<domain>/"
   },
   "databrokerOptions": {
+    "adaptorMetricsInternalQueue": "adaptor-metrics-internal",
+    "adaptorMetricsProdQueue": "adaptor-metrics-prod",
     "automaticRecoveryEnabled": "true",
     "brokerAmqpIp": "<domain>",
     "brokerAmqpPort": 24567,
@@ -244,7 +246,7 @@
     "databaseUserName": "<tenantPrefix>_controlplane_user",
     "poolSize": 25
   },
-  "version": 4,
+  "version": 5,
   "zookeepers": [
     "zookeeper-client.zookeeper.svc.cluster.local"
   ]

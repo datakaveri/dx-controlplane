@@ -11,7 +11,7 @@ import io.vertx.core.MultiMap;
 import io.vertx.ext.web.RoutingContext;
 import java.util.List;
 import java.util.UUID;
-import org.cdpg.dx.aaa.organization.dao.OrganizationUserDAO;
+import org.cdpg.dx.aaa.organization.service.DeptAdminScopeResolver;
 import org.cdpg.dx.aaa.organization.models.DeptAdminScope;
 import org.cdpg.dx.aaa.organization.service.OrganizationHierarchyService;
 import org.cdpg.dx.common.exception.DxBadRequestException;
@@ -26,7 +26,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 @ExtendWith(MockitoExtension.class)
 class DepartmentNodeIdsTest {
 
-  @Mock private OrganizationUserDAO organizationUserDAO;
+  @Mock private DeptAdminScopeResolver scopeResolver;
   @Mock private OrganizationHierarchyService hierarchyService;
   @Mock private RoutingContext ctx;
 
@@ -41,15 +41,19 @@ class DepartmentNodeIdsTest {
 
   @BeforeEach
   void setUp() {
-    guard = new DeptAdminAccessHandler(organizationUserDAO, hierarchyService);
+    guard = new DeptAdminAccessHandler(scopeResolver, hierarchyService);
     when(ctx.queryParams()).thenReturn(params);
   }
 
   private void asDeptAdmin() {
     when(ctx.get(DeptAdminAccessHandler.DEPT_ADMIN_SCOPE_KEY))
         .thenReturn(
-            new DeptAdminScope(orgId, UUID.randomUUID(), adminNode,
-                List.of(adminNode, child, grandChild)));
+            new DeptAdminScope(
+                orgId,
+                UUID.randomUUID(),
+                List.of(adminNode),
+                List.of(adminNode, child, grandChild),
+                List.of(child, grandChild)));
   }
 
   private static <T> T result(Future<T> future) {

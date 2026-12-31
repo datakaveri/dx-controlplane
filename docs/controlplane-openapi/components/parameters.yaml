@@ -270,6 +270,18 @@ ShareItemIdParam:
   schema:
     type: string
     format: uuid
+ShareItemActiveParam:
+  name: itemActive
+  in: query
+  description: |
+    `true`: only shares of items that are active in the catalogue -- publishStatus `ACTIVE`,
+    itemStatus `VERIFIED`, `VERIFIED-SFTP` or `VERIFIED-API` and, for DataBank and AiModel
+    items, dataUploadStatus `true` (the rule the catalogue search applies). `false`: only
+    shares of items still in the catalogue that are not active. Shares of items no longer in
+    the catalogue match neither. Omit for all shares.
+  required: false
+  schema:
+    type: boolean
 ShareProviderIdParam:
   name: providerId
   in: query
