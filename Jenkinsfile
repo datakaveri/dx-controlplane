@@ -1,7 +1,8 @@
 pipeline {
   environment {
-    devRegistry = 'ghcr.io/datakaveri/controlplane'
-    registryUri = 'https://ghcr.io'
+    imageRegistry = 'ghcr.io'
+    imageRepository = 'datakaveri/controlplane'
+    registryUri = "https://${imageRegistry}"
     registryCredential = 'datakaveri-ghcr'
     GIT_HASH = GIT_COMMIT.take(7)
   }
@@ -57,7 +58,7 @@ pipeline {
               echo "DX_COMMON_COMMIT=${DX_COMMON_COMMIT}"
 
               devImage = docker.build(
-                devRegistry,
+                "${imageRegistry}/${imageRepository}",
                 "--build-arg CACHE_BUST=${DX_COMMON_COMMIT} -f ./docker/dev.dockerfile ."
               )
             }
@@ -150,7 +151,7 @@ pipeline {
             stage('EKS Helm deployment') {
               steps {
                 script {
-                  sh "ssh ubuntu@dev-eks 'cd v2-deployments/iudx/iudx-installer/K8s-deployment/Charts/controlplane && helm upgrade iudx-control-plane . -n control-plane --atomic --timeout 5m --reuse-values --set image.repository=${devRegistry} --set image.tag=${env.IMAGE_TAG}'"
+                  sh "ssh ubuntu@dev-eks 'cd v2-deployments/iudx/iudx-installer/K8s-deployment/Charts/controlplane && helm upgrade iudx-control-plane . -n control-plane --atomic --timeout 5m --reuse-values --set image.registry=${imageRegistry} --set image.repository=${imageRepository} --set image.tag=${env.IMAGE_TAG}'"
                 }
               }
               post{
