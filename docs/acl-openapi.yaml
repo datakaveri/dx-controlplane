@@ -7215,11 +7215,9 @@ components:
           type: object
         providerComment:
           type: string
-          minLength: 1
           maxLength: 4000
         feedbackToConsumer:
           type: string
-          minLength: 1
           maxLength: 4000
       required:
         - policyType
